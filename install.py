@@ -212,10 +212,21 @@ def add_agent_defaults(config: str) -> str:
     return config[:match.start()] + section + config[end:]
 
 
-def ensure_router_tooling(home: Path, version_root: Path, allow_legacy: bool = False) -> None:
+def ensure_router_tooling(home: Path, version_root: Path, migration: dict | None,
+                          prior: dict | None) -> None:
     install_manifest = home / "task-router" / "installation.json"
-    if install_manifest.exists() and not allow_legacy:
-        raise ValueError("An existing task-router installation owns this CODEX_HOME. Update it using its own installer or use a separate CODEX_HOME.")
+    if install_manifest.exists():
+        assert_inside_home(home, install_manifest)
+        previous = prior
+        while migration is None and previous:
+            migration = previous.get("legacyMigration")
+            previous = previous.get("previousInstallation")
+        raw = install_manifest.read_bytes()
+        root = json.loads(raw).get("root")
+        if (not migration or not migration.get("preservedLegacyManifest") or not root
+                or Path(root).resolve() != Path(migration["sourceRoot"]).resolve()
+                or (migration.get("legacyManifestSha256") and migration["legacyManifestSha256"] != sha(raw))):
+            raise ValueError("An existing task-router installation owns this CODEX_HOME. Update it using its own installer or use a separate CODEX_HOME.")
     assert_inside_home(home, version_root)
     assert_inside_home(home, home / "task-router" / "data-haes")
 
@@ -352,7 +363,7 @@ def install(home: Path, update: bool = False, migration: dict | None = None,
                 raise ValueError(f"Managed file drift requires manual review: {key}")
     home.mkdir(parents=True, exist_ok=True)
     version_root = home / "haes-core" / "releases" / VERSION
-    ensure_router_tooling(home, version_root, allow_legacy=migration is not None)
+    ensure_router_tooling(home, version_root, migration, prior)
     verified_takeover = set(takeover or ())
     if prior:
         verified_takeover.update(key for key, record in prior.get("managedFiles", {}).items()
@@ -602,7 +613,9 @@ def migrate(home: Path, catalog_overlay: Path | None = None) -> None:
             atomic_write(path, data)
         record = {"sourceRoot": legacy["root"], "backupRoot": str(backup_root), "backups": backup_records,
                   "preservedState": [str(p) for p in (home / "task-router" / "data", home / "task-router" / "data-haes") if p.exists()],
-                  "preservedLegacyManifest": True, "takenOverVerifiedFiles": sorted(takeover),
+                  "preservedLegacyManifest": True,
+                  "legacyManifestSha256": sha((home / "task-router" / "installation.json").read_bytes()),
+                  "takenOverVerifiedFiles": sorted(takeover),
                   "preservedLocalOverrides": sorted(preserved_overrides)}
         install(home, migration=record, takeover=takeover, catalog_overlay=catalog_overlay)
     except BaseException:

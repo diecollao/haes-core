@@ -10,6 +10,7 @@ For an upgrade, use the new release's installer against the intended Codex home.
 
 - Treats a new externally visible capability as material even when the implementation is small. A separate recorded approval precedes changes or implementation delegation.
 - Uses the installed knowledge bootstrap for authorized first-project indexing.
+- Updates a previously migrated Codex home while preserving its verified legacy installation record and rollback chain.
 
 ## 1.1.0
 
