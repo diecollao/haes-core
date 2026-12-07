@@ -172,6 +172,12 @@ def inspect(scope, installed):
     return result
 
 
+def installed_script(scope, runtime, name):
+    # Node resolves linked parent directories when it loads an ES module.
+    script = tx.checked(Path(runtime) / "scripts" / name, scope.roots)
+    return str(script.resolve(strict=True))
+
+
 def initialize(args, scope, installed):
     root = caller_path(args.root)
     apply = args.action == "apply" and not args.dry_run
@@ -182,9 +188,8 @@ def initialize(args, scope, installed):
     registered = scope.read(scope.registration)
     if args.runtime != "claude" and registered and (not installed or installed.get("mode", "managed") == "managed"):
         registration = load_json(registered)
-        runtime = Path(registration["runtimeRoot"])
-        script = tx.checked(runtime / "scripts" / "haes-repository.mjs", scope.roots)
-        command = [node, str(script), "init" if apply else "plan", "--root", str(root), "--codex-home", str(scope.codex_home)]
+        script = installed_script(scope, registration["runtimeRoot"], "haes-repository.mjs")
+        command = [node, script, "init" if apply else "plan", "--root", str(root), "--codex-home", str(scope.codex_home)]
         if apply:
             if not args.plan_fingerprint or not (args.native_approval or args.yes and not native):
                 raise ValueError("Use the reviewed plan fingerprint and --yes outside a native Codex session, or --native-approval inside it.")
@@ -196,9 +201,8 @@ def initialize(args, scope, installed):
         return subprocess.run(command, check=False).returncode
     if not installed:
         raise ValueError("Install HAES for a runtime before initializing a repository.")
-    runtime = Path(installed["runtimeRoot"])
-    script = tx.checked(runtime / "scripts" / "haes-bootstrap.mjs", scope.roots)
-    command = [node, str(script), "apply" if apply else "plan", "--root", str(root)]
+    script = installed_script(scope, installed["runtimeRoot"], "haes-bootstrap.mjs")
+    command = [node, script, "apply" if apply else "plan", "--root", str(root)]
     if apply:
         if not args.selection or not args.yes:
             raise ValueError("Review the knowledge plan, then supply --selection and --yes.")
@@ -215,10 +219,10 @@ def local_tool(args, scope, installed):
     if not node:
         raise ValueError("Node.js is required for HAES local tools.")
     root = caller_path(args.root)
-    scripts = Path(installed["runtimeRoot"]) / "scripts"
+    runtime = installed["runtimeRoot"]
     if args.command == "graph":
-        script = tx.checked(scripts / "knowledge-graph.mjs", scope.roots)
-        command = [node, str(script), args.action or "validate", *args.values, "--root", str(root)]
+        script = installed_script(scope, runtime, "knowledge-graph.mjs")
+        command = [node, script, args.action or "validate", *args.values, "--root", str(root)]
     else:
         if not (args.worktree and args.remote and args.ref):
             raise ValueError("Supply --worktree, --remote and --ref for the cleanup plan.")
@@ -227,8 +231,8 @@ def local_tool(args, scope, installed):
             raise ValueError("Use the Managed task-router cleanup protocol for this installation.")
         if apply and not (args.yes and args.inactive and args.plan_fingerprint):
             raise ValueError("Review the plan before applying. Supply its fingerprint, --inactive and --yes.")
-        script = tx.checked(scripts / "haes-native-worktree.mjs", scope.roots)
-        command = [node, str(script), "apply" if apply else "plan", "--root", str(root),
+        script = installed_script(scope, runtime, "haes-native-worktree.mjs")
+        command = [node, script, "apply" if apply else "plan", "--root", str(root),
                    "--worktree", str(caller_path(args.worktree)), "--remote", args.remote, "--ref", args.ref]
         if apply:
             command += ["--plan-fingerprint", args.plan_fingerprint, "--inactive"]

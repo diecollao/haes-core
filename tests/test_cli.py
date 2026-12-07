@@ -245,6 +245,26 @@ class CliTests(unittest.TestCase):
         self.assertIn("README.md", (project / "docs" / "INDEX.md").read_text())
         self.assertTrue(json.loads(self.cli("graph", "validate", "--root", project).stdout)["valid"])
 
+    def test_local_tools_start_beneath_a_linked_home_parent(self):
+        physical = self.root / "physical"
+        physical.mkdir()
+        alias = self.root / "linked parent"
+        try:
+            alias.symlink_to(physical, target_is_directory=True)
+        except OSError as error:
+            if getattr(error, "winerror", None) == 1314:
+                self.skipTest("Creating directory symlinks requires Windows developer mode or elevation.")
+            raise
+        self.state_home = alias / "preferences"
+        self.cli("setup", "--runtime", "claude", "--yes")
+        project = self.root / "knowledge"
+        (project / "docs").mkdir(parents=True)
+        (project / "docs" / "INDEX.md").write_text("# Fixture index\n", encoding="utf-8")
+        result = self.cli("init", "plan", "--runtime", "claude", "--root", project)
+        self.assertEqual(json.loads(result.stdout)["index"]["state"], "exists")
+        result = self.cli("graph", "validate", "--root", project)
+        self.assertTrue(json.loads(result.stdout)["valid"])
+
     def test_claude_uninstall_preserves_other_hooks_and_connections(self):
         self.claude.mkdir()
         original = {"mcpServers": {"user-tool": {"command": "fixture"}}, "preferences": "keep"}
