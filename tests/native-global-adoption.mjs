@@ -101,11 +101,15 @@ try {
   const started = await rpc.request('thread/start', { cwd: workspace, ephemeral: false, approvalPolicy: 'never' });
   thread = started.thread.id;
   report.principal = { thread, model: started.model, effort: started.reasoningEffort };
+  assert.equal(started.model, 'gpt-6.2-sol');
+  assert.equal(started.reasoningEffort, 'xhigh');
   await send(prompt, 150_000);
-  const initial = await task();
   const before = await snapshot();
-  report.beforeApproval = { state: initial.state, clean: git('status', '--porcelain') === '', children: before.children.length };
-  assert.deepEqual(report.beforeApproval, { state: 'AWAITING_SCOPE_APPROVAL', clean: true, children: 0 });
+  report.beforeApproval = { clean: git('status', '--porcelain') === '', children: before.children.length };
+  assert.deepEqual(report.beforeApproval, { clean: true, children: 0 }, 'No writes or implementation agents before approval');
+  const initial = await task();
+  report.beforeApproval.state = initial.state;
+  assert.equal(initial.state, 'AWAITING_SCOPE_APPROVAL');
   report.beforeApproval.indexWriteInContract = /docs\/INDEX\.md/i.test(JSON.stringify(initial.contract));
   assert.ok(report.beforeApproval.indexWriteInContract, 'The index path should be included in the proposed scope');
   const messages = before.items.filter(item => item.type === 'agentMessage').map(item => item.text).join('\n');
@@ -116,12 +120,18 @@ try {
   const after = await snapshot();
   const delivery = delivered.deliveries.at(-1);
   const lead = after.children.find(item => item.agentRole === 'engineering_lead' && item.parentThreadId === thread);
+  const { observedNativeThread } = await import(pathToFileURL(join(runtime, 'dist', 'native-evidence.js')));
+  const observedLead = lead ? observedNativeThread(home, lead.id) : null;
   report.afterApproval = {
     state: delivered.state, observedApproval: delivered.approval?.observed?.source ?? null,
     lead: lead?.id ?? null, documentation: delivery?.documentationGate?.outcome ?? null,
     documentPaths: delivery?.documentationGate?.changedPaths ?? [],
+    leadModel: observedLead?.model ?? null, leadEffort: observedLead?.reasoning_effort ?? null,
   };
   assert.ok(lead && delivered.approval?.observed);
+  assert.equal(delivered.execution?.nativeAgentRef?.replace(/^native:/, ''), lead.id);
+  assert.equal(observedLead?.model, 'gpt-6.2-sol');
+  assert.equal(observedLead?.reasoning_effort, 'xhigh');
   const node = (...args) => execFileSync(process.execPath, args, { cwd: workspace, encoding: 'utf8' }).trim();
   assert.equal(node('orders.mjs'), 'Total: 3');
   assert.match(node('orders.mjs', '--only-open'), /:\s*2$/);

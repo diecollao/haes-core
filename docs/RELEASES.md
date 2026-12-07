@@ -6,6 +6,11 @@ To release a tagged build, update `VERSION` and the relevant documentation, vali
 
 For an upgrade, use the new release's installer against the intended Codex home. Use `doctor` and `verify` to identify drift before switching releases. Rollback restores the prior integration from its local backup and retains router and developer state. See [installation](INSTALL.md) and [update compatibility](UPGRADE.md).
 
+## 1.1.1
+
+- Treats a new externally visible capability as material even when the implementation is small. A separate recorded approval precedes changes or implementation delegation.
+- Uses the installed knowledge bootstrap for authorized first-project indexing.
+
 ## 1.1.0
 
 - Canonical TypeScript router, deployment templates, hook guard, policies, knowledge tooling and evaluation sources.

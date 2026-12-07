@@ -21,7 +21,7 @@ Before publishing, inspect the staged set and run both an inventory scan and a s
 python -B tools/scan_release.py --staged
 gitleaks git --staged --redact=100 --no-banner .
 python -B tools/scan_release.py --ref HEAD
-python -B tools/scan_release.py --archive dist/HAES-Core-1.1.0.zip --gitleaks PATH_TO_GITLEAKS
+python -B tools/scan_release.py --archive dist/HAES-Core-1.1.1.zip --gitleaks PATH_TO_GITLEAKS
 ```
 
 The artifact inventory recomputes package and nested runtime digests before the scoped Gitleaks rule treats generated manifest SHA-256 values as hashes.

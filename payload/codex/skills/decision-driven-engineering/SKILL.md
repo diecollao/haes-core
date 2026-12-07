@@ -5,7 +5,7 @@ description: Run material local engineering through approved contracts, a native
 
 # Decision-driven engineering
 
-The principal starts this protocol automatically for material implementation, including ordinary requests that never name the skill or workflow. Handle simple questions and trivial reversible changes directly. Use bounded read-only exploration when current behavior is unclear. Read `AGENT_ROUTING.md` from the effective Codex home for bindings, handoff fields, and recovery.
+The principal starts this protocol automatically for material implementation, including ordinary requests that never name the skill or workflow. A new public feature, such as a CLI option or an API field, is material even if the implementation is small. Apply the same rule to changes to public contracts and to consequential authorization, money, concurrency, or data integrity changes. Handle simple questions and mechanical corrections directly. Use bounded read-only exploration when current behavior is unclear. Read `AGENT_ROUTING.md` from the effective Codex home for bindings, handoff fields, and recovery.
 
 ## Principal
 

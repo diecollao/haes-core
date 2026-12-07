@@ -8,9 +8,7 @@ For an existing repository without HAES, open it normally. The primary reads the
 
 ## Knowledge bootstrap for a new owned repository
 
-After a material task's scope is approved, the Engineering Lead may inventory a genuinely new repository:
-
-Resolve the installed router directory from `CODEX_HOME/haes-core/installation.json` (`runtimeRoot`), then run:
+For a material task in a genuinely new repository, begin with the read-only inventory. Resolve the installed router directory from `CODEX_HOME/haes-core/installation.json` (`runtimeRoot`):
 
 ```text
 node RUNTIME_ROOT/scripts/haes-bootstrap.mjs plan --root PROJECT

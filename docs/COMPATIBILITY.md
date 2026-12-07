@@ -4,7 +4,7 @@
 
 The Python installer uses the standard library and platform-neutral paths and atomic replacement. The router currently requires Node.js 22.13 or newer for its built-in SQLite support. Codex model aliases, reasoning efforts, native App Server behavior and subagent bindings depend on the installed client/account. Runtime capabilities are detected/declared separately; the installer does not create an unavailable binding.
 
-Automated Windows testing runs on the author's current Codex environment. Linux and macOS installer portability is designed but not yet claimed as tested until those CI jobs pass. Historical live process-handle checks for worktree safety are Windows-specific; unknown process activity is preserved by the router.
+CI covers the installer, router and extracted package on Windows, Linux and macOS. Authenticated native checks are run separately with the intended Codex client and account. Live process-handle checks for worktree safety are Windows-specific. The router preserves worktrees with unknown process activity.
 
 ## Personal configuration boundary
 
