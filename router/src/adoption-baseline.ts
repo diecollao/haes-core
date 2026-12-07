@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { closeSync, constants, fstatSync, lstatSync, openSync, readSync } from 'node:fs';
+import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, type BigIntStats } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
 import { z } from 'zod';
 import type { CandidateEntry, CandidateIdentity } from './candidate.js';
@@ -41,6 +41,7 @@ export type VerifyAdoptionEvidence = (
   home: string, digest: string, receipt: AdoptionBaseline,
 ) => boolean | Promise<boolean>;
 const maxReceiptBytes = 16 * 1024;
+const readFlags = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
 const evidenceModule = new URL('../scripts/repository-adoption-state.mjs', import.meta.url).href;
 
 export const verifyInstalledAdoptionEvidence: VerifyAdoptionEvidence = async (home, digest, receipt) => {
@@ -48,28 +49,55 @@ export const verifyInstalledAdoptionEvidence: VerifyAdoptionEvidence = async (ho
   return verifyBaselineEvidence(home, digest, receipt);
 };
 
+function receiptDirectory(home: string): string | undefined {
+  let directory = resolve(home);
+  if (!lstatSync(directory).isDirectory()) return;
+  for (const component of ['haes-core', 'repositories', 'baselines']) {
+    directory = join(directory, component);
+    if (!lstatSync(directory).isDirectory()) return;
+  }
+  return directory;
+}
+
+function verifyReopenedReceipt(home: string, file: string, opened: BigIntStats): boolean {
+  // The Windows by-name stat can omit the volume serial even on local NTFS.
+  // Match two handle stats and verify that the named path still passes its checks.
+  if (!opened.dev || !opened.ino || !receiptDirectory(home)) return false;
+  const named = lstatSync(file, { bigint: true });
+  if (!named.isFile() || named.dev !== 0n || named.ino !== opened.ino || named.size !== opened.size) return false;
+  const verificationFd = openSync(file, readFlags);
+  try {
+    const reopened = fstatSync(verificationFd, { bigint: true });
+    if (!reopened.isFile() || reopened.dev !== opened.dev ||
+        reopened.ino !== opened.ino || reopened.size !== opened.size || !receiptDirectory(home)) return false;
+    const rechecked = lstatSync(file, { bigint: true });
+    return rechecked.isFile() && rechecked.dev === named.dev && rechecked.ino === named.ino && rechecked.size === named.size;
+  } finally {
+    closeSync(verificationFd);
+  }
+}
+
 /** The receipt location is local control-plane state under the effective Codex home. */
 export function readAdoptionBaseline(home: string | undefined, digest: string): AdoptionBaseline | undefined {
   if (!home || !isAbsolute(home) || digest.length !== 64 || !/^[0-9a-f]+$/.test(digest)) return;
   try {
-    let directory = resolve(home);
-    if (!lstatSync(directory).isDirectory()) return;
-    for (const component of ['haes-core', 'repositories', 'baselines']) {
-      directory = join(directory, component);
-      if (!lstatSync(directory).isDirectory()) return;
-    }
+    const directory = receiptDirectory(home);
+    if (!directory) return;
     const file = join(directory, `${digest}.json`);
     const before = lstatSync(file, { bigint: true });
     if (!before.isFile() || before.size > maxReceiptBytes) return;
-    const fd = openSync(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+    const fd = openSync(file, readFlags);
     try {
       const stat = fstatSync(fd, { bigint: true });
-      // Older libuv can expose a wider volume ID for path stats on Windows.
-      // Compare the low 32-bit serial shared by both stat APIs, as libuv does now.
-      const sameDevice = process.platform === 'win32'
-        ? BigInt.asUintN(32, stat.dev) === BigInt.asUintN(32, before.dev)
-        : stat.dev === before.dev;
-      if (!stat.isFile() || !sameDevice || stat.ino !== before.ino || stat.size > maxReceiptBytes) return;
+      if (!stat.isFile() || stat.ino !== before.ino || stat.size > maxReceiptBytes) return;
+      if (process.platform === 'win32') {
+        if (before.dev === 0n) {
+          if (!verifyReopenedReceipt(home, file, stat)) return;
+        } else if (BigInt.asUintN(32, stat.dev) !== BigInt.asUintN(32, before.dev)) {
+          // Older libuv may expose additional high bits in the named volume ID.
+          return;
+        }
+      } else if (stat.dev !== before.dev) return;
       const bytes = Buffer.alloc(maxReceiptBytes + 1);
       let length = 0;
       while (length < bytes.length) {

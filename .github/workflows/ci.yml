@@ -52,14 +52,6 @@ jobs:
         run: python -B -m unittest discover -s tests -p test_release_scan.py -v
       - name: Validate repository knowledge graph
         run: node router/scripts/knowledge-graph.mjs validate
-      - name: Diagnose hosted Windows receipt reads
-        if: runner.os == 'Windows'
-        working-directory: router
-        shell: bash
-        run: |
-          npm ci --ignore-scripts
-          npm run build
-          node --test --test-name-pattern='host receipt read' test/haes.test.mjs
       - name: Test router and build the release
         shell: bash
         run: python -B build_package.py --source-commit "$GITHUB_SHA"
