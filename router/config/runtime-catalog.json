@@ -1,0 +1,180 @@
+{
+  "source": "portable_policy_template_not_runtime_discovery",
+  "models": [
+    {
+      "id": "gpt-6.2-sol",
+      "efforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max",
+        "ultra"
+      ]
+    },
+    {
+      "id": "gpt-6.2-astra",
+      "efforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max",
+        "ultra"
+      ]
+    },
+    {
+      "id": "gpt-6.1-terra",
+      "efforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max",
+        "ultra"
+      ]
+    },
+    {
+      "id": "gpt-reserve",
+      "efforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ]
+    },
+    {
+      "id": "gpt-6.1-sol",
+      "efforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max",
+        "ultra"
+      ]
+    },
+    {
+      "id": "gpt-6-astra",
+      "efforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max",
+        "ultra"
+      ]
+    },
+    {
+      "id": "gpt-6-sol",
+      "efforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max",
+        "ultra"
+      ]
+    },
+    {
+      "id": "gpt-6-luna",
+      "efforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ]
+    },
+    {
+      "id": "gpt-5.6-sol",
+      "efforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max",
+        "ultra"
+      ]
+    },
+    {
+      "id": "gpt-5.6-terra",
+      "efforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max",
+        "ultra"
+      ]
+    },
+    {
+      "id": "gpt-5.6-luna",
+      "efforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ]
+    },
+    {
+      "id": "codex-auto-review",
+      "efforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ]
+    }
+  ],
+  "specialists": [
+    {
+      "id": "architecture_reviewer",
+      "role": "architecture_reviewer",
+      "model": "gpt-6.1-sol",
+      "effort": "high",
+      "fixedBinding": true
+    },
+    {
+      "id": "docs_researcher",
+      "role": "docs_researcher",
+      "model": "gpt-6-luna",
+      "effort": "high",
+      "fixedBinding": true
+    },
+    {
+      "id": "reviewer",
+      "role": "reviewer",
+      "model": "gpt-6.1-sol",
+      "effort": "medium",
+      "fixedBinding": true
+    },
+    {
+      "id": "security_reviewer",
+      "role": "security_reviewer",
+      "model": "gpt-6.1-sol",
+      "effort": "high",
+      "fixedBinding": true
+    },
+    {
+      "id": "worker",
+      "role": "worker",
+      "fixedBinding": false
+    },
+    {
+      "id": "explorer",
+      "role": "explorer",
+      "fixedBinding": false
+    }
+  ],
+  "runtime": {
+    "maxConcurrentAgents": 6,
+    "nestedSupportVerified": true,
+    "primaryModel": "gpt-6.2-sol",
+    "primaryEffort": "xhigh"
+  },
+  "projectReviewPolicies": []
+}

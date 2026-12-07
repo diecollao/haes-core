@@ -1,0 +1,15 @@
+/dist/
+/manifest.json
+/payload/router-runtime.zip
+/payload/router-runtime.zip.tmp
+/router/dist/
+/router/node_modules/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.DS_Store
+.env
+.env.*
+*.sqlite*
+*.jsonl
+*.log

@@ -1,0 +1,14 @@
+# Versioned releases
+
+HAES Core uses semantic versioning. `VERSION` identifies the source and package version. The version tag is `v<version>`. Keep released tags immutable. Ship the ZIP and its `SHA256SUMS` together. The repository is the source of truth for generic behavior and reproducible builds. The installer records the package and managed file digests locally.
+
+To release a tagged build, update `VERSION` and the relevant documentation, validate the router and installer suite, and run the source and artifact scans in [Contributing](CONTRIBUTING.md). Confirm the expected repository owner and private visibility before pushing or attaching artifacts. Wait for the platform CI checks. Attach the ZIP and checksum for the tagged commit.
+
+For an upgrade, use the new release's installer against the intended Codex home. Use `doctor` and `verify` to identify drift before switching releases. Rollback restores the prior integration from its local backup and retains router and developer state. See [installation](INSTALL.md) and [update compatibility](UPGRADE.md).
+
+## 1.1.0
+
+- Canonical TypeScript router, deployment templates, hook guard, policies, knowledge tooling and evaluation sources.
+- Global workflow for projects without repository configuration, and an authorization-scoped bootstrap for new owned projects.
+- Release-backed installation, legacy migration, doctor, update and rollback.
+- Platform CI and independently testable adoption paths.

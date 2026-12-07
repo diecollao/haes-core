@@ -1,0 +1,73 @@
+# Installation and maintenance
+
+## Requirements
+
+- Python 3.11 or newer, Node.js 22.13 or newer, and Git on `PATH`.
+- Codex Desktop or CLI with native agents/App Server support for live model work. Installation and local MCP tests do not authenticate or request a model.
+
+## Inspect and install
+
+Unpack a verified HAES Core release to a stable location. First inspect the target Codex home, then install:
+
+```text
+python install.py doctor --codex-home PATH_TO_CODEX_HOME
+python install.py install --codex-home PATH_TO_CODEX_HOME
+python install.py verify --codex-home PATH_TO_CODEX_HOME
+```
+
+The installer verifies the package manifest, copies the runtime into `CODEX_HOME/haes-core/releases/<version>/router`, configures the task-router MCP and installs global instructions, roles and skills. `AGENTS.md`, `AGENT_ROUTING.md` and `config.toml` are updated only within HAES managed blocks; text and settings outside those blocks remain yours. An unmanaged router MCP or conflicting role/skill stops installation for review. Restart Codex to load the configuration.
+
+The installation state records the semantic version, package manifest SHA-256, and hashes of the managed files. Personal configuration and runtime state remain under Codex home, outside the source repository. The package has no credentials, personal conversations, or machine paths. Auth, selected models, profiles, unrelated MCPs/hooks, remote memory and paid routing remain under the developer's control.
+
+Global instructions activate proportionally in projects without repository-level HAES. New-project knowledge bootstrap begins with a read-only plan; applying it needs project-owner confirmation and an approved `docs/INDEX.md` scope. No installation scan injects shared files into arbitrary repositories.
+
+## Knowledge bootstrap
+
+The installer exposes a verified runtime wrapper:
+
+```text
+python install.py bootstrap --codex-home PATH_TO_CODEX_HOME --root PROJECT --mode plan
+python install.py bootstrap --codex-home PATH_TO_CODEX_HOME --root PROJECT --mode apply --selection SELECTION.json --owner-confirmed --approved-scope docs/INDEX.md
+```
+
+The apply operation is guarded by the bootstrap tool's current inventory fingerprint and ownership/scope checks. Plan mode is read-only.
+
+## Existing task-router migration
+
+Do not install over a separately managed router. `doctor` reports the detected installation and state locations. Use the explicit migration only when its legacy installation manifest, source root, and managed blocks validate:
+
+```text
+python install.py migrate --codex-home PATH_TO_CODEX_HOME
+```
+
+When an existing managed MCP points to a personal catalog, migration copies that catalog to `CODEX_HOME/haes-core/local/runtime-catalog.json` and uses it as a local overlay. The original and copy remain outside the canonical repository. To select another catalog explicitly, add `--catalog-overlay PATH`.
+
+Migration backs up complete original bytes of every changed file before modifying it. It strips exact legacy blocks; if their text was revised, the entire current file must match a historical HAES seed hash and the unique managed markers before it can be replaced. A prior `AGENT_ROUTING.md` that was verified as HAES-seeded is preserved in full in the migration backup while the canonical bounded routing block replaces it. Model/auth/profile settings, unrelated connectors and hooks, both old and HAES state directories, histories, and non-HAES role/skill overrides are preserved. A role or skill is updated only when a historical HAES seed manifest proves the current bytes are still HAES-installed. Overrides are listed in migration state. Ambiguous paths or blocks stop before switching.
+
+An applying migration writes a recovery journal before switching. Following interruption, inspect with `doctor` and run:
+
+```text
+python install.py recover-migration --codex-home PATH_TO_CODEX_HOME
+```
+
+Recovery either verifies a completed Core install or restores verified backups. A later edit that differs from both journaled states causes a safe stop.
+
+## Doctor, tests and update
+
+```text
+python install.py doctor --codex-home PATH_TO_CODEX_HOME
+python install.py verify --codex-home PATH_TO_CODEX_HOME
+python -m unittest discover -s tests -v
+```
+
+The test suite installs into temporary Codex homes, exercises the router using real local MCP stdio, and checks migration, preservation, recovery and rollback. `HAES_SKIP_NATIVE_ADOPTION=1` skips only the Codex App Server portion when CI has no Codex installation; MCP and fixture coverage still runs.
+
+For an update, unpack the new semantic release beside the old one and run its `install.py update --codex-home PATH`. The installer checks release/package hashes and refuses managed drift. Verify after update and restart Codex. Historical releases and state remain available.
+
+## Rollback
+
+```text
+python install.py rollback --codex-home PATH_TO_CODEX_HOME
+```
+
+Rollback verifies current managed bytes before restoring them. A first install restores original files; an update restores the previous functioning Core version; an explicit legacy migration restores the verified full-file snapshots and old integration. Router history and versioned runtime directories are retained for recovery. Do not delete task-router state as an uninstall shortcut.

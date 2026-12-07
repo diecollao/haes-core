@@ -1,0 +1,16 @@
+# Release upgrade protocol
+
+1. Obtain an immutable semantic-version release from the canonical `haes-core` repository.
+2. Verify the archive SHA-256 from the release metadata; inspect release notes and compatibility notes.
+3. Run `python install.py doctor --codex-home PATH`, then package tests in a disposable Codex home.
+4. Run `python install.py update --codex-home PATH`; keep the prior release and backups.
+5. Run `python install.py verify --codex-home PATH`, restart Codex, then check one routine prompt and one material workflow in a disposable project. A configured local catalog overlay remains external to the source tree and is carried forward.
+6. If managed files drift, stop and reconcile the local edit before retrying. Never edit the install manifest to bypass its SHA checks.
+
+The installed manifest records the canonical version and package-manifest SHA-256. A different package manifest under the same version fails verification, which prevents silent divergence. Publish immutable semver releases; never replace the bytes of an already released version.
+
+## Rollback
+
+Run `python install.py rollback --codex-home PATH`. The installer checks installed managed hashes and verifies every backup before restoring the prior release/integration. Legacy migration rollback restores full snapshots. It retains router data, old releases, and backups. User edits made after installation cause a safe stop; review and reconcile them manually.
+
+The SHA-256 checks detect accidental corruption or drift. They do not authenticate the publisher; verify the release archive checksum through the canonical repository's authenticated release channel.

@@ -1,0 +1,12 @@
+title = "HAES verified release artifact"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Computed SHA-256 values in the generated release manifest. Run scan_release.py --archive first."
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''(^|!)manifest\.json$''']
+regexTarget = "secret"
+regexes = ['''^[0-9a-f]{64}$''']

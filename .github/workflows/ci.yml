@@ -1,0 +1,65 @@
+name: Core checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  source-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check the source tree for local data
+        run: python3 -B tools/scan_release.py --ref HEAD
+      - name: Scan Git history
+        run: bash tools/gitleaks-ci.sh source
+
+  tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      HAES_SKIP_NATIVE_ADOPTION: "1"
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: "22.13.1"
+          cache: npm
+          cache-dependency-path: router/package-lock.json
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: "3.13"
+      - name: Configure synthetic Git test identity
+        run: |
+          git config --global user.name "HAES fixture"
+          git config --global user.email "fixture@example.invalid"
+          git config --global commit.gpgsign false
+      - name: Run hook tests
+        run: node --test tests/hooks.test.mjs
+      - name: Run source privacy tests
+        run: python -B -m unittest discover -s tests -p test_release_scan.py -v
+      - name: Validate repository knowledge graph
+        run: node router/scripts/knowledge-graph.mjs validate
+      - name: Test router and build the release
+        shell: bash
+        run: python -B build_package.py --source-commit "$GITHUB_SHA"
+      - name: Check the release archive for local data
+        shell: bash
+        run: python -B tools/scan_release.py --archive "dist/HAES-Core-$(<VERSION).zip"
+      - name: Verify clean adoption from the extracted release
+        run: python -B tools/test_package.py
+      - name: Scan nested release contents for secrets
+        if: runner.os == 'Linux'
+        run: bash tools/gitleaks-ci.sh artifact
