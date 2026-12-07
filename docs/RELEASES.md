@@ -6,6 +6,10 @@ To release a tagged build, update `VERSION` and the relevant documentation, vali
 
 For an upgrade, use the new release's installer against the intended Codex home. Use `doctor` and `verify` to identify drift before switching releases. Rollback restores the prior integration from its local backup and retains router and developer state. See [installation](INSTALL.md) and [update compatibility](UPGRADE.md).
 
+## 1.2.1
+
+- Normalizes the equivalent Windows volume serials reported by path and handle stats when verifying an adoption receipt. Exact file identity, bounded reads, and receipt digest checks remain required.
+
 ## 1.2.0
 
 - Offers repository initialization, session-only global use, or persistent opt-out before material engineering.

@@ -2,11 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import fs from 'node:fs';
 import { mkdtemp, mkdir, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { RouterEngine } from '../dist/engine.js';
 import { captureCandidate } from '../dist/candidate.js';
+import { readAdoptionBaseline } from '../dist/adoption-baseline.js';
 import { catalog, contract, evaluator, execution, deliver, review } from './fixtures.mjs';
 
 const taskId='task';
@@ -194,6 +197,37 @@ test('explicit index approval covers an index created during adoption',async t=>
   evidence.add(approval.approvalPhrase);
   evidence.add(phrase);
   assert.equal((await call(engine,'approve_scope',approval)).state,'APPROVED_FOR_IMPLEMENTATION');
+});
+
+test('Windows receipt validation compares the device serial width shared by path and handle stats', {
+  skip:process.platform!=='win32',
+}, async t=>{
+  const {baseline,worktree}=await setup(t,seedBaseline());
+  const home=dirname(worktree);
+  const {receiptPath,digest}=baseline;
+  const statByPath=fs.lstatSync;
+  let deviceBits=1n<<32n;
+  let fileIdDelta=0n;
+  const mock=t.mock.method(fs,'lstatSync',(target,options)=>{
+    const stats=statByPath(target,options);
+    if(target===receiptPath) {
+      stats.dev=typeof stats.dev==='bigint' ? stats.dev+deviceBits : stats.dev+Number(deviceBits);
+      stats.ino=typeof stats.ino==='bigint' ? stats.ino+fileIdDelta : stats.ino+Number(fileIdDelta);
+    }
+    return stats;
+  });
+  syncBuiltinESMExports();
+  try {
+    assert.ok(readAdoptionBaseline(home,digest),'The same file can have a wider path-stat volume ID.');
+    deviceBits=1n;
+    assert.equal(readAdoptionBaseline(home,digest),undefined,'A different known volume must be rejected.');
+    deviceBits=1n<<32n;
+    fileIdDelta=1n;
+    assert.equal(readAdoptionBaseline(home,digest),undefined,'A different file ID must be rejected.');
+  } finally {
+    mock.mock.restore();
+    syncBuiltinESMExports();
+  }
 });
 
 test('approval rejects missing, corrupted, or redirected local receipt files',async t=>{

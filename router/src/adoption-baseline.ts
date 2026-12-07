@@ -59,12 +59,17 @@ export function readAdoptionBaseline(home: string | undefined, digest: string): 
       if (!lstatSync(directory).isDirectory()) return;
     }
     const file = join(directory, `${digest}.json`);
-    const before = lstatSync(file);
+    const before = lstatSync(file, { bigint: true });
     if (!before.isFile() || before.size > maxReceiptBytes) return;
     const fd = openSync(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
     try {
-      const stat = fstatSync(fd);
-      if (!stat.isFile() || stat.dev !== before.dev || stat.ino !== before.ino || stat.size > maxReceiptBytes) return;
+      const stat = fstatSync(fd, { bigint: true });
+      // Older libuv can expose a wider volume ID for path stats on Windows.
+      // Compare the low 32-bit serial shared by both stat APIs, as libuv does now.
+      const sameDevice = process.platform === 'win32'
+        ? BigInt.asUintN(32, stat.dev) === BigInt.asUintN(32, before.dev)
+        : stat.dev === before.dev;
+      if (!stat.isFile() || !sameDevice || stat.ino !== before.ino || stat.size > maxReceiptBytes) return;
       const bytes = Buffer.alloc(maxReceiptBytes + 1);
       let length = 0;
       while (length < bytes.length) {
