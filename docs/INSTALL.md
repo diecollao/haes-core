@@ -2,12 +2,12 @@
 
 ## Requirements
 
-- Python 3.11 or newer, Node.js 22.13 or newer, and Git on `PATH`.
+- Python 3.11 or newer, Node.js 22.13 or newer, and Git on `PATH`. The release includes production npm dependencies and supports offline installation.
 - Codex Desktop or CLI with native agents/App Server support for live model work. Installation and local MCP tests do not authenticate or request a model.
 
 ## Inspect and install
 
-Unpack a verified HAES Core release to a stable location. First inspect the target Codex home, then install:
+Get the versioned ZIP and `SHA256SUMS` from the canonical release page. Compare the archive's SHA-256 with the checksum entry for that exact filename, then unpack it to a stable location. Run these commands from the extracted directory. [Canonical GitHub releases](https://github.com/diecollao/haes-core/releases)
 
 ```text
 python install.py doctor --codex-home PATH_TO_CODEX_HOME
@@ -15,11 +15,11 @@ python install.py install --codex-home PATH_TO_CODEX_HOME
 python install.py verify --codex-home PATH_TO_CODEX_HOME
 ```
 
-The installer verifies the package manifest, copies the runtime into `CODEX_HOME/haes-core/releases/<version>/router`, configures the task-router MCP and installs global instructions, roles and skills. `AGENTS.md`, `AGENT_ROUTING.md` and `config.toml` are updated only within HAES managed blocks; text and settings outside those blocks remain yours. An unmanaged router MCP or conflicting role/skill stops installation for review. Restart Codex to load the configuration.
+The installer verifies the package manifest, copies the runtime into `CODEX_HOME/haes-core/releases/<version>/router`, configures the task-router MCP and installs global instructions, roles and skills. Starting with v1.2.3, the package and installed runtime include the MIT license. The runtime retains dependency notices alongside their packages. `AGENTS.md`, `AGENT_ROUTING.md` and `config.toml` are updated only within HAES managed blocks; text and settings outside those blocks remain yours. An unmanaged router MCP or conflicting role/skill stops installation for review. Restart Codex to load the configuration. [License](../LICENSE)
 
 The installation state records the semantic version, package manifest SHA-256, and hashes of the managed files. Personal configuration and runtime state remain under Codex home, outside the source repository. The package has no credentials, personal conversations, or machine paths. Auth, selected models, profiles, unrelated MCPs/hooks, remote memory and paid routing remain under the developer's control.
 
-Global instructions activate proportionally in projects without repository-level HAES. New-project knowledge bootstrap begins with a read-only plan; applying it needs project-owner confirmation and an approved `docs/INDEX.md` scope. No installation scan injects shared files into arbitrary repositories.
+Global instructions activate proportionally in projects without repository-level HAES. New-project knowledge bootstrap begins with a read-only plan; applying it needs project-owner confirmation and an approved `docs/INDEX.md` scope. No installation scan injects shared files into arbitrary repositories. [Optional repository adoption](ADOPTION.md)
 
 ## Knowledge bootstrap
 
@@ -62,7 +62,12 @@ python -m unittest discover -s tests -v
 
 The test suite installs into temporary Codex homes, exercises the router using real local MCP stdio, and checks migration, preservation, recovery and rollback. `HAES_SKIP_NATIVE_ADOPTION=1` skips only the Codex App Server portion when CI has no Codex installation; MCP and fixture coverage still runs.
 
-For an update, unpack the new semantic release beside the old one and run its `install.py update --codex-home PATH`. The installer checks release/package hashes and refuses managed drift. Verify after update and restart Codex. Historical releases and state remain available.
+For an update, unpack the new semantic release beside the old one and run its installer. The installer checks release and package hashes and refuses managed drift. Restart Codex after verification. Historical releases and state remain available. [Release upgrade protocol](UPGRADE.md)
+
+```text
+python install.py update --codex-home PATH_TO_CODEX_HOME
+python install.py verify --codex-home PATH_TO_CODEX_HOME
+```
 
 ## Rollback
 

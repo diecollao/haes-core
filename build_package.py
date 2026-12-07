@@ -57,7 +57,7 @@ def archive_runtime() -> None:
         raise RuntimeError("Router package and HAES Core release versions must match.")
     if (ROUTER / "node_modules" / "typescript").exists():
         raise RuntimeError("Runtime archive must be prepared with production-only dependencies.")
-    runtime = {}
+    runtime = {"LICENSE": (ROOT / "LICENSE").read_bytes()}
     def add(path: Path, archive_name: str):
         if path.is_file() and not path.is_symlink():
             runtime[archive_name] = path.read_bytes()

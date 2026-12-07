@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 import tomllib
+from zipfile import ZipFile
 
 
 PACKAGE = Path(__file__).resolve().parents[1]
@@ -48,6 +49,30 @@ def run_mcp(home):
 
 
 class PackageAdoptionTest(unittest.TestCase):
+    def test_release_license_and_dependency_notices_reach_installed_runtime(self):
+        license_bytes = (PACKAGE / "LICENSE").read_bytes()
+        self.assertTrue(license_bytes.startswith(b"MIT License\n"))
+        manifest = json.loads((PACKAGE / "manifest.json").read_bytes())
+        license_hash = hashlib.sha256(license_bytes).hexdigest()
+        self.assertEqual(manifest["files"]["LICENSE"], license_hash)
+        self.assertEqual(manifest["runtimeHashes"]["LICENSE"], license_hash)
+
+        with tempfile.TemporaryDirectory(prefix="haes-core-license-") as temporary:
+            home = Path(temporary) / "codex"
+            installed = run_installer("install", home)
+            self.assertEqual(installed.returncode, 0, installed.stderr)
+            state = json.loads((home / "haes-core" / "installation.json").read_bytes())
+            runtime = Path(state["runtimeRoot"])
+            self.assertEqual((runtime / "LICENSE").read_bytes(), license_bytes)
+            with ZipFile(PACKAGE / "payload" / "router-runtime.zip") as bundle:
+                self.assertEqual(bundle.read("LICENSE"), license_bytes)
+                for path in ("node_modules/@modelcontextprotocol/sdk/LICENSE", "node_modules/zod/LICENSE"):
+                    notice = bundle.read(path)
+                    self.assertTrue(notice, path)
+                    self.assertEqual((runtime / path).read_bytes(), notice)
+            verified = run_installer("verify", home)
+            self.assertEqual(verified.returncode, 0, verified.stderr)
+
     def test_doctor_reports_clean_home_without_mutation(self):
         with tempfile.TemporaryDirectory(prefix="haes-core-doctor-") as temporary:
             home = Path(temporary) / "codex"

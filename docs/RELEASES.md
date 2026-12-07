@@ -1,10 +1,17 @@
 # Versioned releases
 
-HAES Core uses semantic versioning. `VERSION` identifies the source and package version. The version tag is `v<version>`. Keep released tags immutable. Ship the ZIP and its `SHA256SUMS` together. The repository is the source of truth for generic behavior and reproducible builds. The installer records the package and managed file digests locally.
+HAES Core uses semantic versioning. `VERSION` identifies the source and package version. The version tag is `v<version>`. Ship `HAES-Core-<version>.zip` and its `SHA256SUMS` together at the canonical release page. Keep published tags and asset bytes immutable. The installer records the package and managed file digests locally. [Canonical GitHub releases](https://github.com/diecollao/haes-core/releases)
 
-To release a tagged build, update `VERSION` and the relevant documentation, validate the router and installer suite, and run the source and artifact scans in [Contributing](CONTRIBUTING.md). Confirm the expected repository owner and private visibility before pushing or attaching artifacts. Wait for the platform CI checks. Attach the ZIP and checksum for the tagged commit.
+1. Update the version and release notes, verify the intended files and destination, and obtain publication authorization. Run the router, installer, source and artifact checks. [Development and CI checks](CONTRIBUTING.md)
+2. Verify required CI checks on the exact release commit. From that revision, run `python -B build_package.py --source-commit FULL_COMMIT_SHA` to bind the manifest's `sourceCommit` to the release. Verify the ZIP and manifest, then attach the ZIP and matching checksum to its version tag.
+3. For a repository visibility change, audit the exact candidate and server-visible history, refs, release assets, repository metadata and Actions surfaces before making the change. Resolve disclosure findings first. Verify anonymous access to the source, release metadata and both assets once public.
 
 For an upgrade, use the new release's installer against the intended Codex home. Use `doctor` and `verify` to identify drift before switching releases. Rollback restores the prior integration from its local backup and retains router and developer state. See [installation](INSTALL.md) and [update compatibility](UPGRADE.md).
+
+## 1.2.3
+
+- Adds public architecture and workflow documentation, contribution guidance and a private vulnerability reporting policy.
+- Ships the first MIT-licensed stable package. The same MIT license is in the source tree, complete ZIP and installed router runtime. Bundled dependencies retain their own notices. [MIT license](../LICENSE)
 
 ## 1.2.2
 

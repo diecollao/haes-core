@@ -9,7 +9,8 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parent
 SOURCE_DIRS = ("docs", "payload/codex", "router", "tests")
-ROOT_FILES = ("README.md", "VERSION", "install.py", "build_manifest.py", "build_package.py",
+ROOT_FILES = ("README.md", "LICENSE", "CONTRIBUTING.md", "SECURITY.md", "VERSION",
+              "install.py", "build_manifest.py", "build_package.py",
               "manifest.json", "payload/router-runtime.zip")
 EXCLUDED_DIRS = {".git", "node_modules", "dist", "__pycache__", "runtime-additions"}
 EXCLUDED_SUFFIXES = {".pyc", ".tsbuildinfo"}
