@@ -1,5 +1,7 @@
 # HAES Core adoption
 
+This page describes Managed Codex repository adoption. In Native mode, `haes init plan` and `haes init apply` use the reviewed local knowledge bootstrap. Mode changes preserve existing adoption artifacts. See the [installation guide](INSTALL.md#repository-initialization).
+
 ## Global Codex installation
 
 The installer adds HAES instructions and native roles to the selected Codex home. Fresh sessions receive the global workflow. Project instructions remain applicable and supply project-specific conventions. Installation does not scan or rewrite projects.

@@ -30,6 +30,23 @@ export type GitWorktreeSnapshot = {
 
 export type GitCommandRunner = (cwd: string, args: string[]) => Buffer;
 
+/** Shared Managed/Native publication endpoint allowlist. The endpoint itself must never be logged. */
+export function validatePushEndpointUrls(urls: string[], platform = process.platform): { url: string; endpointHash: string } {
+  const url = urls.length === 1 ? urls[0] : undefined;
+  const drivePath = /^[a-z]:[\\/]/i;
+  if (!url || !(
+    /^(?:https:\/\/[^\s/@]+\/|ssh:\/\/[^\s]+\/|[A-Za-z0-9_.-]+@[A-Za-z0-9.-]+:)/i.test(url)
+    || drivePath.test(url) || (platform !== 'win32' && url.startsWith('/'))
+  )) throw new Error('WORKTREE_REMOTE_UNVERIFIED');
+  return { url, endpointHash: createHash('sha256').update(url).digest('hex') };
+}
+
+/** Git arguments for a publication lookup. Ext and all unlisted protocols stay disabled. */
+export function publicationLookupArgs(url: string, ref: string): string[] {
+  return ['-c', 'protocol.allow=never', '-c', 'protocol.https.allow=always', '-c', 'protocol.ssh.allow=always',
+    '-c', 'protocol.file.allow=always', 'ls-remote', '--exit-code', '--refs', '--', url, ref];
+}
+
 const runGit: GitCommandRunner = (cwd, args) => {
   const env: NodeJS.ProcessEnv = {};
   for (const [key, value] of Object.entries(process.env)) if (!/^GIT_/i.test(key) && value !== undefined) env[key] = value;

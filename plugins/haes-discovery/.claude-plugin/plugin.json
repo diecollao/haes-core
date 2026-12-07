@@ -1,0 +1,10 @@
+{
+  "name": "haes-discovery",
+  "version": "1.5.0",
+  "description": "Find HAES Core setup, runtime support, and lifecycle commands.",
+  "author": {
+    "name": "Diego Collao",
+    "url": "https://github.com/diecollao"
+  },
+  "license": "MIT"
+}

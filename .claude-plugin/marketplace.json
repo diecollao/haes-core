@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-marketplace.json",
+  "name": "haes-core",
+  "version": "1.5.0",
+  "description": "Find HAES Core setup and distribution guidance.",
+  "owner": {
+    "name": "Diego Collao",
+    "url": "https://github.com/diecollao"
+  },
+  "plugins": [
+    {
+      "name": "haes-discovery",
+      "source": {
+        "source": "github",
+        "repo": "diecollao/haes-core",
+        "ref": "main",
+        "path": "plugins/haes-discovery"
+      },
+      "description": "Find HAES Core setup and distribution guidance.",
+      "category": "Developer tools"
+    }
+  ]
+}

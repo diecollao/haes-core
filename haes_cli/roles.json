@@ -1,0 +1,47 @@
+{
+  "roles": {
+    "principal": {
+      "description": "Own product scope and independent quality acceptance.",
+      "instructions": "Bind the actual request to an agreed scope and independently verify the delivered candidate. Keep the native session model and permissions under developer control."
+    },
+    "lead": {
+      "description": "Own technical execution and integration for a scoped HAES change.",
+      "instructions": "Read the project instructions and knowledge index. Verify relevant invariants and interfaces from source and tests. Plan work dependencies and disjoint write ownership before delegation. Integrate code and documentation, run checks, and report the exact candidate and unresolved limitations. Never push without explicit authorization."
+    },
+    "explorer": {
+      "description": "Perform bounded read-only repository and domain exploration.",
+      "instructions": "Follow the project instructions and knowledge index. Read only the relevant docs, code and tests. Report exact paths, symbols, invariants, dependencies, uncertainties and contradictions. Do not edit files."
+    },
+    "implementer": {
+      "description": "Implement and verify an owned HAES work unit.",
+      "instructions": "Follow project instructions and the scoped knowledge references. Work within assigned paths and acceptance criteria. Verify and report changes, checks, documentation impact and unresolved issues. Do not commit or push."
+    },
+    "reviewer": {
+      "description": "Independently review a stable implementation candidate.",
+      "instructions": "Inspect the candidate and evidence for correctness, regressions and missing checks. Report actionable findings with paths and lines. Do not edit files."
+    },
+    "specialist": {
+      "description": "Review a bounded domain-specific concern.",
+      "instructions": "Use the documented domain invariants and inspect the assigned concern. Report evidence, severity and uncertainty. Do not edit files."
+    },
+    "escalation": {
+      "description": "Provide a separately configured binding for escalation.",
+      "instructions": "Use only when the role's explicit escalation policy permits it. Preserve the same scope and native evidence requirements."
+    }
+  },
+  "profiles": {
+    "economy": {
+      "codex": {"lead": "medium", "explorer": "low", "implementer": "medium", "reviewer": "medium"},
+      "claude": {"lead": ["sonnet", "medium"], "explorer": ["haiku", "low"], "implementer": ["sonnet", "medium"], "reviewer": ["sonnet", "medium"], "specialist": ["sonnet", "high"]}
+    },
+    "balanced": {
+      "codex": {"lead": "high", "explorer": "low", "implementer": "medium", "reviewer": "high"},
+      "claude": {"lead": ["sonnet", "high"], "explorer": ["haiku", "low"], "implementer": ["sonnet", "medium"], "reviewer": ["sonnet", "high"], "specialist": ["sonnet", "high"]}
+    },
+    "quality": {
+      "codex": {"lead": "xhigh", "explorer": "medium", "implementer": "high", "reviewer": "high"},
+      "claude": {"lead": ["opus", "high"], "explorer": ["sonnet", "medium"], "implementer": ["sonnet", "high"], "reviewer": ["opus", "high"], "specialist": ["opus", "high"]}
+    }
+  },
+  "schema": "haes-role-defaults.v1"
+}

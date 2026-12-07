@@ -8,12 +8,17 @@ import zipfile
 
 
 ROOT = Path(__file__).resolve().parent
-SOURCE_DIRS = ("docs", "payload/codex", "router", "tests")
+SOURCE_DIRS = ("docs", "payload/codex", "payload/shared", "router", "tests", "haes_cli",
+               "bin", "plugins", ".agents/plugins", ".claude-plugin")
 ROOT_FILES = ("README.md", "LICENSE", "CONTRIBUTING.md", "SECURITY.md", "VERSION",
-              "install.py", "build_manifest.py", "build_package.py",
+              "install.py", "build_manifest.py", "build_package.py", "package.json",
               "manifest.json", "payload/router-runtime.zip")
 EXCLUDED_DIRS = {".git", "node_modules", "dist", "__pycache__", "runtime-additions"}
 EXCLUDED_SUFFIXES = {".pyc", ".tsbuildinfo"}
+NATIVE_RUNTIME_FILES = (
+    "LICENSE", "package.json", "dist/worktree-git.js", "scripts/haes-bootstrap.mjs",
+    "scripts/knowledge-bootstrap.mjs", "scripts/knowledge-graph.mjs", "scripts/haes-native-worktree.mjs",
+)
 
 
 def files_under(base: Path):
@@ -61,12 +66,16 @@ def build(source_commit: str | None = None) -> dict:
         if len(runtime) != len(set(runtime)):
             raise ValueError("Runtime archive contains duplicate paths.")
         runtime_hashes = {name: hashlib.sha256(archive.read(name)).hexdigest() for name in runtime}
+    if not set(NATIVE_RUNTIME_FILES).issubset(runtime_hashes):
+        raise ValueError("The release is missing standalone Native tooling.")
     codex = sorted(path.relative_to(ROOT / "payload/codex").as_posix()
                    for path in files_under(ROOT / "payload/codex") or [])
     return {"schema": "haes-core-package.v1", "version": (ROOT / "VERSION").read_text(encoding="utf-8").strip(),
             "minimums": {"node": "22.13.0", "python": "3.11"},
             "sourceCommit": source_commit, "sourceTreeDigest": source_tree_hash(),
-            "runtimeFiles": runtime, "runtimeHashes": runtime_hashes, "codexFiles": codex, "files": files}
+            "runtimeFiles": runtime, "runtimeHashes": runtime_hashes,
+            "nativeRuntimeHashes": {name: runtime_hashes[name] for name in NATIVE_RUNTIME_FILES},
+            "codexFiles": codex, "files": files}
 
 
 if __name__ == "__main__":

@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import stat
 import subprocess
 import tempfile
 import tomllib
@@ -36,14 +37,15 @@ def sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def atomic_write(path: Path, data: bytes) -> None:
+def atomic_write(path: Path, data: bytes, *, sync: bool = True) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     handle, temporary_name = tempfile.mkstemp(prefix=".haes-core-", dir=path.parent)
     try:
         with os.fdopen(handle, "wb") as stream:
             stream.write(data)
             stream.flush()
-            os.fsync(stream.fileno())
+            if sync:
+                os.fsync(stream.fileno())
         os.replace(temporary_name, path)
     finally:
         Path(temporary_name).unlink(missing_ok=True)
@@ -294,24 +296,56 @@ def backup_and_apply(home: Path, payload: dict[Path, bytes], prior: dict | None)
     return new_records
 
 
-def copy_release(home: Path, manifest: dict) -> Path:
-    target = home / "haes-core" / "releases" / VERSION
+def validate_release_staging(directory: Path, hashes: dict) -> None:
+    """Resume only a staging tree containing verified payload files."""
+    allowed_parents = {str(parent) for name in hashes for parent in (Path("router") / name).parents}
+    for item in (directory, *directory.rglob("*")):
+        status = item.lstat()
+        if item.is_symlink() or getattr(status, "st_file_attributes", 0) & 0x400:
+            raise ValueError("Release staging contains a linked path.")
+        relative = item.relative_to(directory)
+        if stat.S_ISDIR(status.st_mode) and str(relative) in allowed_parents:
+            continue
+        if not stat.S_ISREG(status.st_mode) or not relative.is_relative_to("router"):
+            raise ValueError("Release staging contains unowned content.")
+        expected = hashes.get(relative.relative_to("router").as_posix())
+        if expected and sha(item.read_bytes()) == expected:
+            continue
+        if re.fullmatch(r"\.haes-core-[a-z0-9_]{8}", item.name) and str(relative.parent) in allowed_parents:
+            item.unlink()
+            continue
+        raise ValueError("Release staging contains changed or unowned content.")
+
+
+def copy_release(home: Path, manifest: dict, resumable: bool = False, native: bool = False) -> Path:
+    target = home / "haes-core" / ("tooling" if native else "releases") / VERSION
+    hashes = manifest["nativeRuntimeHashes"] if native else manifest["runtimeHashes"]
+    if native and (set(hashes) != set(build_manifest.NATIVE_RUNTIME_FILES)
+                   or any(manifest["runtimeHashes"].get(name) != digest for name, digest in hashes.items())):
+        raise ValueError("Invalid standalone Native tooling inventory.")
     archive_path = PACKAGE / "payload" / "router-runtime.zip"
+    assert_inside_home(home, target / "router")
     if target.exists():
-        for relative in manifest["runtimeFiles"]:
+        for relative, digest in hashes.items():
             installed = target / "router" / relative
-            if not installed.is_file() or sha(installed.read_bytes()) != manifest["runtimeHashes"][relative]:
+            assert_inside_home(home, installed)
+            if not installed.is_file() or sha(installed.read_bytes()) != digest:
                 raise ValueError(f"Existing release drift: {relative}")
         return target
-    temporary = target.with_name(f".{VERSION}.installing-{os.getpid()}")
-    if temporary.exists():
+    temporary = target.with_name(f".{VERSION}.installing-{'cli' if resumable else os.getpid()}")
+    assert_inside_home(home, temporary)
+    if temporary.exists() and not resumable:
         raise ValueError(f"Interrupted release staging exists: {temporary.name}")
+    if resumable and temporary.exists():
+        validate_release_staging(temporary, hashes)
     try:
         with zipfile.ZipFile(archive_path) as bundle:
             expected_names = set(manifest["runtimeFiles"])
-            if set(bundle.namelist()) != expected_names:
+            if set(bundle.namelist()) != expected_names or len(bundle.namelist()) != len(expected_names):
                 raise ValueError("Runtime archive inventory mismatch.")
             for info in bundle.infolist():
+                if info.filename not in hashes:
+                    continue
                 relative_path = Path(info.filename)
                 mode = info.external_attr >> 16
                 if (relative_path.is_absolute() or ".." in relative_path.parts or ":" in info.filename
@@ -319,20 +353,24 @@ def copy_release(home: Path, manifest: dict) -> Path:
                         or not info.is_dir() and info.file_size > 64 * 1024 * 1024):
                     raise ValueError("Runtime archive contains an unsafe or oversized entry.")
                 data = bundle.read(info.filename)
-                if sha(data) != manifest["runtimeHashes"][info.filename]:
+                if sha(data) != hashes[info.filename]:
                     raise ValueError(f"Runtime archive hash mismatch: {info.filename}")
                 target_file = temporary / "router" / relative_path
                 if info.is_dir():
                     target_file.mkdir(parents=True, exist_ok=True)
                 else:
-                    target_file.parent.mkdir(parents=True, exist_ok=True)
-                    target_file.write_bytes(data)
-        for relative in manifest["runtimeFiles"]:
+                    if resumable:
+                        if not target_file.is_file():
+                            atomic_write(target_file, data, sync=False)
+                    else:
+                        target_file.parent.mkdir(parents=True, exist_ok=True)
+                        target_file.write_bytes(data)
+        for relative, digest in hashes.items():
             copied = temporary / "router" / relative
-            if not copied.is_file() or sha(copied.read_bytes()) != manifest["runtimeHashes"][relative]:
+            if not copied.is_file() or sha(copied.read_bytes()) != digest:
                 raise ValueError(f"Release copy verification failed: {relative}")
     except BaseException:
-        if temporary.exists() and not temporary.is_symlink():
+        if not resumable and temporary.exists() and not temporary.is_symlink():
             shutil.rmtree(temporary)
         raise
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -349,6 +387,8 @@ def install(home: Path, update: bool = False, migration: dict | None = None,
     home = requested_home.resolve()
     state_path = home / MANIFEST_RELATIVE
     prior = json.loads(state_path.read_text(encoding="utf-8")) if state_path.is_file() else None
+    if prior and prior.get("distribution") == "shared-cli":
+        raise ValueError("This installation is managed by the haes CLI. Use haes update or haes doctor.")
     if prior and not update:
         if prior["version"] == VERSION:
             verify(home)
@@ -706,6 +746,8 @@ def rollback(home: Path) -> None:
     home = home.expanduser().resolve()
     state_path = home / MANIFEST_RELATIVE
     state = json.loads(state_path.read_text(encoding="utf-8"))
+    if state.get("distribution") == "shared-cli":
+        raise ValueError("This installation is managed by the haes CLI. Use haes rollback.")
     if state.get("schema") != "haes-core-installation.v1":
         raise ValueError("Unrecognized installation manifest.")
     migration = state.get("legacyMigration")

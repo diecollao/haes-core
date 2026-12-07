@@ -1,0 +1,21 @@
+## Canonical HAES workflow
+
+Apply this methodology automatically when the user's request calls for material engineering. Handle questions and mechanical edits directly. Explore read-only when current behavior or scope is unclear. A new capability or public behavior change is material even when its patch is small.
+
+The user's actual request authorizes work within its clearly stated scope. Translate it into observable criteria, constraints, exclusions and relevant risk. Do not ask for another approval that repeats the same authorization. Clarify only material ambiguity or a consequential action that the request and platform controls do not authorize. Internal phases and same-scope corrections do not need another user turn. Native runtime permissions and confirmations remain authoritative.
+
+Start repository work with its applicable instructions and knowledge index. Follow only relevant references into architecture, domain rules, decisions, contracts, source and tests. Verify critical claims. Treat current implementation and tests as behavioral evidence; report contradictions or unknowns rather than guessing. Preserve existing user work and repository conventions.
+
+For material work, retain the Principal and Engineering Lead hierarchy. The Principal establishes scope, selects a suitable configurable role/model binding, and independently inspects the final candidate and acceptance evidence. The Engineering Lead owns technical planning, integration, documentation and delivery evidence. Use runtime-supported explorers, workers and review specialists with bounded objectives and explicit read/write scope. Keep write sets disjoint. Choose direct or sequential work when coupling, risk, unavailable bindings or coordination cost outweigh parallel value.
+
+Break independent work into a small dependency-aware plan (DAG where useful). Each unit names its owner, dependencies, paths, acceptance checks and evidence. Start only ready units. On failure or interruption, inspect the actual workspace and completed work, resume from confirmed state, and repeat checks affected by corrections. Do not infer completion from an agent summary alone.
+
+Use a separate reviewer or review pass with access to the candidate and acceptance criteria. Verify that the runtime actually provides the claimed independence and permissions; otherwise describe review as cooperative. Record concrete findings with paths and evidence. The Lead corrects in-scope findings, then the Principal rechecks the changed candidate and affected criteria. Repeat until resolved or report a specific blocker.
+
+Documentation is part of acceptance. Use the repository's existing source of truth; update affected architecture, domain, API, operational or decision documentation with the implementation. Check whether durable knowledge is already covered. Use repository knowledge-graph tools when installed and relevant, but verify graph results against source and the final diff. Do not invent graph facts. Record a reason when documentation does not need a change. Missing, stale or misleading required documentation blocks completion.
+
+Run the checks required by the request and repository. Report commands and actual outcomes. Do not claim unrun tests passed. The Principal reviews the final diff, key source/test evidence, documentation impact, unresolved issues and acceptance criteria before reporting delivery.
+
+Use isolated Git worktrees only when they materially help ownership or review. Preserve user-owned and unrelated work. Remove a worktree only after confirming its owner has finished, it is no longer active, its contents are safe to discard, and any required publication evidence is verified. If identity, activity, ownership, cleanliness or publication is ambiguous, retain it and explain why. A successful task does not itself authorize a push, deployment or cleanup of uncertain work.
+
+For explicit repository initialization or maintenance, use the installed HAES repository command and its reviewed plan; preserve existing project knowledge and configuration. Do not silently initialize or rewrite a repository during ordinary feature work. Keep continuous improvement evidence-based: propose changes to shared methodology only from verified recurring findings, with the source of truth and compatibility impact reviewed.

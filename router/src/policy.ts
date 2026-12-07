@@ -53,13 +53,14 @@ const effortByDepth = {
 export function available(catalog: Catalog, model: string, effort: string): boolean {
   return catalog.models.some(m => m.id === model && m.efforts.some(e=>e === effort));
 }
-export function withinRoutingLimit(candidate: Binding): boolean {
+export function withinRoutingLimit(candidate: Binding, catalog?: Catalog): boolean {
+  if (catalog?.haesRolePolicy) return catalog.models.some(m => m.id === candidate.model && m.efforts.includes(candidate.effort));
   return routingModels.has(candidate.model) && ranks[candidate.effort] <= ranks[topBinding.effort];
 }
-export function meetsFloor(candidate: Binding, floor: Binding): boolean {
+export function meetsFloor(candidate: Binding, floor: Binding, catalog?: Catalog): boolean {
   const legacyStandardSol = floor.model === topBinding.model && ranks[floor.effort] <= ranks.medium
     && candidate.model === 'gpt-6.1-sol';
-  return withinRoutingLimit(candidate) && (candidate.model === floor.model || legacyStandardSol)
+  return withinRoutingLimit(candidate,catalog) && (candidate.model === floor.model || legacyStandardSol)
     && ranks[candidate.effort] >= ranks[floor.effort];
 }
 function workModel(
@@ -87,6 +88,7 @@ export function recommend(
   predicates?: Array<{name:string;probability:number}>,
   registered?: Binding,
 ) {
+  const rolePolicy=catalog.haesRolePolicy;
   const domain=(!['general','unknown'].includes(contract.domain) || !hints || hints.domain==='unknown')?contract.domain:hints.domain;
   const domains=[contract.domain,...(hints?[hints.domain]:[])];
   let risk = hints && risks[hints.risk] > risks[contract.risk] ? hints.risk : contract.risk;
@@ -111,32 +113,40 @@ export function recommend(
     `Effective risk: ${risk}. Complexity: ${complexity}. Domain: ${domain}.`,
   ];
   if (uncertainty) rationale.push('Unknown, low-confidence or conflicting signals require conservative routing.');
-  const work = critical
+  const configuredBinding=critical && rolePolicy?.escalation ? rolePolicy.escalation : rolePolicy?.lead;
+  const work:{model:string;reason:string} = contract.haes && rolePolicy
+    ? {model:configuredBinding!.model,
+      reason:critical && rolePolicy.escalation ? 'Explicit critical-risk escalation binding.' : 'Configured HAES Engineering Lead binding.'}
+    : critical
     ? {model:topBinding.model, reason:'Critical risk, complexity or architecture requires Sol 6.2/xhigh.'}
     : elevated
       ? {model:topBinding.model, reason:'Elevated risk or work complexity requires Sol 6.2.'}
       : workModel(signals?.workType, risk, complexity, domain);
   const baseEffort = critical ? 'xhigh' : elevated ? 'high' : complexity === 'trivial' && risk === 'low' ? 'low' : 'medium';
   const depthEffort = signals ? effortByDepth[signals.reasoningDepth] : baseEffort;
-  const hardFloor: Binding = contract.haes ? topBinding
+  const hardFloor: Binding = contract.haes ? configuredBinding ?? topBinding
     : {model:work.model, effort:ranks[depthEffort] > ranks[baseEffort] ? depthEffort : baseEffort};
-  if(contract.haes) rationale.push('Material execution requires a native Engineering Lead using Sol 6.2/xhigh.');
+  if(contract.haes) rationale.push(rolePolicy
+    ? `Material execution uses the configured HAES Lead binding${configuredBinding===rolePolicy.escalation ? ' after explicit critical-risk escalation' : ''}.`
+    : 'Material execution requires a native Engineering Lead using Sol 6.2/xhigh.');
   else rationale.push(work.reason, `Minimum effort: ${baseEffort} from risk and work complexity, ${depthEffort} from depth or the baseline, yielding ${hardFloor.effort}.`);
 
   const issues: string[] = [];
   let selected = hardFloor;
   if (contract.override) {
-    if (!withinRoutingLimit(contract.override)) issues.push('Approved override uses a model or effort outside the routing policy; amend and reapprove the contract.');
-    else if (!meetsFloor(contract.override,hardFloor)) issues.push('Approved override violates the required model/effort floor; amend and reapprove the contract.');
+    if (!withinRoutingLimit(contract.override,catalog)) issues.push('Approved override uses a model or effort outside the routing policy; amend and reapprove the contract.');
+    else if (!meetsFloor(contract.override,hardFloor,catalog)) issues.push('Approved override violates the required model/effort floor; amend and reapprove the contract.');
     else {
       selected = contract.override;
       rationale.push('The approved override meets the routing floor.');
     }
-  } else if (registered && meetsFloor(registered, hardFloor) && available(catalog, registered.model, registered.effort)) {
+  } else if (registered && meetsFloor(registered, hardFloor,catalog) && available(catalog, registered.model, registered.effort)) {
     selected = {model:registered.model, effort:registered.effort};
     rationale.push('The registered orchestrator meets the current floor and its binding remains available.');
   } else {
-    const supportedEffort = routingEfforts.find(e => ranks[e] >= ranks[hardFloor.effort] && available(catalog, hardFloor.model, e));
+    const supportedEfforts:readonly (keyof typeof ranks)[]=rolePolicy ? ['low','medium','high','xhigh','max','ultra'] : routingEfforts;
+    const supportedEffort = supportedEfforts
+      .find(e => ranks[e] >= ranks[hardFloor.effort] && available(catalog, hardFloor.model, e));
     if (supportedEffort && supportedEffort !== hardFloor.effort) {
       selected = {model:hardFloor.model, effort:supportedEffort};
       rationale.push(`The catalog supports ${supportedEffort} as the lowest available effort above the ${hardFloor.effort} floor.`);

@@ -1,0 +1,20 @@
+{
+  "name": "haes-core",
+  "version": "1.5.0",
+  "description": "Local engineering workflows and safe setup for Codex and Claude Code",
+  "license": "MIT",
+  "repository": "https://github.com/diecollao/haes-core.git",
+  "engines": {"node": ">=22.13.0"},
+  "bin": {"haes": "bin/haes.cjs"},
+  "files": [
+    "bin/", "haes_cli/", "VERSION", "install.py", "build_manifest.py", "build_package.py",
+    "manifest.json", "docs/", "payload/codex/", "payload/shared/", "payload/router-runtime.zip",
+    "router/README.md", "router/package.json", "router/package-lock.json", "router/tsconfig.json",
+    "router/config/", "router/docs/", "router/scripts/", "router/src/", "router/test/",
+    "tests/", "plugins/", ".agents/plugins/",
+    ".claude-plugin/", "CONTRIBUTING.md", "SECURITY.md"
+  ],
+  "scripts": {
+    "prepack": "node bin/haes.cjs --check-package"
+  }
+}

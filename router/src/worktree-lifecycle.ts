@@ -4,12 +4,11 @@ import { existsSync, lstatSync, mkdirSync, readdirSync, realpathSync, rmdirSync,
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
-import { inspectGitWorktree, listGitWorktrees, type GitCommandRunner } from './worktree-git.js';
+import { inspectGitWorktree, listGitWorktrees, publicationLookupArgs, validatePushEndpointUrls, type GitCommandRunner } from './worktree-git.js';
 
 const identity = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/);
 const oid = z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/);
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-const drivePath = /^[a-z]:[\\/]/i;
 export const publicationRequest = z.object({
   remote: identity,
   ref: z.string().max(240).regex(/^refs\/heads\/[A-Za-z0-9][A-Za-z0-9_.\/-]*$/),
@@ -112,20 +111,14 @@ export function createManagedCheckout(record:ManagedWorktree, root:string) {
 
 function pushEndpoint(repo:string,remote:string) {
   const urls = runGit(repo,['remote','get-url','--push','--all',remote],true).toString('utf8').trim().split(/\r?\n/);
-  const url=urls[0];
-  if (urls.length!==1 || !url || !(
-    /^(?:https:\/\/[^\s/@]+\/|ssh:\/\/[^\s]+\/|[A-Za-z0-9_.-]+@[A-Za-z0-9.-]+:)/i.test(url)
-    || drivePath.test(url) || (process.platform!=='win32' && url.startsWith('/'))
-  )) throw new Error('WORKTREE_REMOTE_UNVERIFIED');
-  return {url,endpointHash:createHash('sha256').update(url).digest('hex')};
+  return validatePushEndpointUrls(urls);
 }
 export function verifyPublication(repo:string,request:z.infer<typeof publicationRequest>):Publication {
   gitText(repo,['check-ref-format',request.ref]);
   const {url,endpointHash}=pushEndpoint(repo,request.remote);
   let output:string;
   try {
-    output=runGit(repo,['-c','protocol.allow=never','-c','protocol.https.allow=always','-c','protocol.ssh.allow=always',
-      '-c','protocol.file.allow=always','ls-remote','--exit-code','--refs','--',url,request.ref],true).toString('utf8').trim();
+    output=runGit(repo,publicationLookupArgs(url,request.ref),true).toString('utf8').trim();
   } catch {throw new Error('WORKTREE_PUBLICATION_NOT_VERIFIED');}
   const match=output.split('\t');
   const remoteTip=oid.parse(match[0]);

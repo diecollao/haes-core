@@ -1,0 +1,20 @@
+{
+  "name": "haes-core",
+  "interface": {
+    "displayName": "HAES Core"
+  },
+  "plugins": [
+    {
+      "name": "haes-discovery",
+      "source": {
+        "source": "local",
+        "path": "./plugins/haes-discovery"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer tools"
+    }
+  ]
+}

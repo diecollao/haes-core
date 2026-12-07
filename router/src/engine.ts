@@ -388,7 +388,11 @@ export class RouterEngine {
           requireState(t,'DRAFT','CLARIFYING','AWAITING_SCOPE_APPROVAL','APPROVED_FOR_IMPLEMENTATION','ROUTING');
           const e=evaluatorSchema.parse(a.evaluator);
           if(t.evaluator && digest(t.evaluator)!==digest(e))throw new RouterError('IMMUTABLE_EVALUATOR');
-          if(e.model!==topBinding.model || e.effort!==topBinding.effort || e.model!==this.catalog.runtime.primaryModel || e.effort!==this.catalog.runtime.primaryEffort || !available(this.catalog,e.model,e.effort))throw new RouterError('PRIMARY_BINDING_REQUIRED');
+          if((!this.catalog.haesRolePolicy && (e.model!==topBinding.model || e.effort!==topBinding.effort ||
+              e.model!==this.catalog.runtime.primaryModel || e.effort!==this.catalog.runtime.primaryEffort)) ||
+            (this.catalog.haesRolePolicy && ((this.catalog.runtime.primaryModel && e.model!==this.catalog.runtime.primaryModel) ||
+              (this.catalog.runtime.primaryEffort && e.effort!==this.catalog.runtime.primaryEffort))) ||
+            !available(this.catalog,e.model,e.effort))throw new RouterError('PRIMARY_BINDING_REQUIRED');
           t.evaluator=e;break;
         }
         case 'register_execution': {
@@ -397,9 +401,9 @@ export class RouterEngine {
           const e=executionSchema.parse(a.execution);const rec=this.recommendTask(t,c);
           if(e.agentId===t.evaluator.agentId || e.sessionId===t.evaluator.sessionId || e.nativeAgentRef && e.nativeAgentRef===t.evaluator.nativeAgentRef)throw new RouterError('INDEPENDENCE_REQUIRED');
           if(rec.blocked)throw new RouterError('ROUTE_BLOCKED',rec.issues.join(' '));
-          if(!t.execution && (t.evaluator.model!==topBinding.model || t.evaluator.effort!==topBinding.effort))throw new RouterError('PRIMARY_BINDING_REQUIRED');
+          if(!t.execution && !this.catalog.haesRolePolicy && (t.evaluator.model!==topBinding.model || t.evaluator.effort!==topBinding.effort))throw new RouterError('PRIMARY_BINDING_REQUIRED');
           const binding=t.execution ?? rec.recommended;
-          if(e.role!=='orchestrator' || e.model!==binding.model || e.effort!==binding.effort || !meetsFloor(e,rec.hardFloor))throw new RouterError('EXECUTION_ROUTE_MISMATCH');
+          if(e.role!=='orchestrator' || e.model!==binding.model || e.effort!==binding.effort || !meetsFloor(e,rec.hardFloor,this.catalog))throw new RouterError('EXECUTION_ROUTE_MISMATCH');
           if(t.execution && (e.agentId!==t.execution.agentId || e.sessionId!==t.execution.sessionId || e.nativeAgentRef!==t.execution.nativeAgentRef))throw new RouterError('SAME_SESSION_REQUIRED');
           if(e.parentAgentId)throw new RouterError('ORCHESTRATOR_PARENT_NOT_SUPPORTED');
           this.validateExecution(e);
@@ -573,7 +577,7 @@ export class RouterEngine {
     const predicates=classification?.source==='live_decisions' ? classification.predicates : undefined;
     return recommend(contract,this.catalog,hints,predicates,t.execution);
   }
-  private validateExecution(e:z.infer<typeof executionSchema>) {if(!withinRoutingLimit(e) || !available(this.catalog,e.model,e.effort))throw new RouterError('MODEL_UNAVAILABLE');}
+  private validateExecution(e:z.infer<typeof executionSchema>) {if(!withinRoutingLimit(e,this.catalog) || !available(this.catalog,e.model,e.effort))throw new RouterError('MODEL_UNAVAILABLE');}
   private async worktreeCall(name:string,a:any) {
     const now=()=>new Date().toISOString();
     const current=await this.store.read();

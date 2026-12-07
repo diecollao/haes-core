@@ -60,6 +60,8 @@ jobs:
         run: python -B tools/scan_release.py --archive "dist/HAES-Core-$(<VERSION).zip"
       - name: Verify clean adoption from the extracted release
         run: python -B tools/test_package.py
+      - name: Verify npm distribution inventory
+        run: npm pack --dry-run
       - name: Scan nested release contents for secrets
         if: runner.os == 'Linux'
         run: bash tools/gitleaks-ci.sh artifact

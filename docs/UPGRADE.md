@@ -1,5 +1,7 @@
 # Release upgrade protocol
 
+For current installations, use `haes update --dry-run` to preview the upgrade and `haes update --yes` to retain the installed execution mode. Supply `--mode native` or `--mode managed` only to switch modes. The shared CLI keeps the prior installation for `haes rollback`. See [updating and rollback](INSTALL.md) for scope flags and recovery. The procedure below describes the standalone legacy Codex installer.
+
 1. Obtain an immutable semantic-version release from the canonical `haes-core` repository.
 2. Verify the archive SHA-256 from the release metadata; inspect release notes and compatibility notes.
 3. Run `python install.py doctor --codex-home PATH`, then package tests in a disposable Codex home.

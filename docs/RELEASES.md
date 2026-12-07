@@ -1,50 +1,68 @@
 # Versioned releases
 
-HAES Core uses semantic versioning. `VERSION` identifies the source and package version. The version tag is `v<version>`. Ship `HAES-Core-<version>.zip` and its `SHA256SUMS` together at the canonical release page. Keep published tags and asset bytes immutable. The installer records the package and managed file digests locally. [Canonical GitHub releases](https://github.com/diecollao/haes-core/releases)
+HAES Core uses semantic versions and the existing deterministic ZIP builder. Source, router and marketplace package versions must match. Published tags and assets are immutable. npm and marketplace publication are separate external release actions and require explicit authorization.
 
-1. Update the version and release notes, verify the intended files and destination, and obtain publication authorization. Run the router, installer, source and artifact checks. [Development and CI checks](CONTRIBUTING.md)
-2. Verify required CI checks on the exact release commit. From that revision, run `python -B build_package.py --source-commit FULL_COMMIT_SHA` to bind the manifest's `sourceCommit` to the release. Verify the ZIP and manifest, then attach the ZIP and matching checksum to its version tag.
-3. For a repository visibility change, audit the exact candidate and server-visible history, refs, release assets, repository metadata and Actions surfaces before making the change. Resolve disclosure findings first. Verify anonymous access to the source, release metadata and both assets once public.
+## 1.5.0
 
-For an upgrade, use the new release's installer against the intended Codex home. Use `doctor` and `verify` to identify drift before switching releases. Rollback restores the prior integration from its local backup and retains router and developer state. See [installation](INSTALL.md) and [update compatibility](UPGRADE.md).
+Version 1.5.0 makes Native the default for new installations and retains the existing router in opt-in Managed mode. Existing Managed installations keep that mode unless explicitly switched. Preferences, historical evidence and repository knowledge are retained through explicit mode changes. GitHub Releases carries the ZIP, local npm tarball and SHA-256 checksums. [HAES Core 1.5.0](https://github.com/diecollao/haes-core/releases/tag/v1.5.0)
+
+Validate the exact intended source revision.
+
+```text
+python -B build_package.py
+python -B tools/test_package.py
+npm pack --dry-run
+```
+
+The release ZIP and package manifest should be rebuilt after final version and manifest changes. The package builder's local `prepack` check verifies the manifest. `npm pack` creates a tarball and does not publish it. Run local package trials using isolated HAES, Codex and Claude homes.
+
+## Prior 1.4.0 runtime observations
+
+- Codex CLI 0.171.0-alpha.13.2 on Windows returned model identifiers and reasoning levels from App Server `model/list` and recognized the local `haes-discovery` marketplace entry.
+- A disposable Claude Code 2.1.337 Windows CLI validated the discovery plugin, registered and listed the local marketplace, and recognized a generated project MCP entry pending native approval.
+- These Claude checks did not authenticate, invoke a model or test a Claude Managed engineering session. The runtime and marketplace observations above are attributed to 1.4.0 work and have not been repeated for 1.5.0.
+
+## 1.5.0 verification boundaries
+
+Local Windows checks exercised Native setup without a registered router, mode changes and rollback from 1.3.0 and 1.4.0. The release page links hosted results for the exact release commit. Native checks cover the paths exercised. Authenticated workflows, nested delegation and comparative live model quality, latency and cost remain unmeasured. [Evaluation protocol and results](../router/docs/evaluation.md)
+
+## Release steps
+
+1. Complete tests and native checks for the precise release candidate. Confirm the default Native mode, existing Managed mode retention, both explicit mode switches, same-version configuration, older-version update and rollback paths. Confirm that switching modes preserves role preferences and repository adoption records.
+2. Build from the reviewed full source commit with `python -B build_package.py --source-commit FULL_COMMIT_SHA`. Inspect the ZIP manifest and contents, SHA256SUMS, license and bundled dependency notices. Scan the source and archive for machine data and secrets.
+3. Verify required hosted CI on that commit. Record the actual matrix result and keep native runtime observations separate from platform CI.
+4. Publish the versioned Git tag and ZIP only under existing release authorization. Publish npm and update Codex and Claude marketplace indexes only with their separately authorized validation and target checks.
+5. After npm publication, verify `npm view haes-core version`, inspect the published tarball and run `npx haes-core@latest setup` in disposable runtime homes. Only then document online npx as the supported entry point.
+
+Do not attach a locally built artifact to an unrelated commit. Run the source privacy scan before publication. See [contribution and CI instructions](CONTRIBUTING.md), [installation and rollback](INSTALL.md), [runtime boundaries](COMPATIBILITY.md), and the [MIT license](../LICENSE).
 
 ## 1.3.0
 
-- Uses the user's actual implementation request as authorization provenance for a versioned contract. Router exact-phrase scope approval is no longer the normal user workflow; short confirmation remains available for genuine ambiguity. Same-scope technical transitions and rework proceed without another user turn.
-- Removes repository-adoption prompts from ordinary work. Global HAES applies in unadopted repositories; explicit initialization and maintenance remain opt-in.
-- Makes technical acceptance the HAES delivery result. A separate human decision remains available when the user provides it, but is not required to deliver work already authorized by the request.
-- Keeps independent candidate review, documentation checks, required specialist review, native Codex permission gates and restrictions on consequential external actions.
-- Migrates the active router ledger to `task-router/data-haes-v2` using a consistent validated snapshot of the legacy state on first startup. The old namespace remains intact for the prior release. Rollback points to the old namespace and retains v2-only records without automatically merging them; finish active sessions and restart Codex during update. [Upgrade details](UPGRADE.md)
-- Includes a scoped policy decision and evidence audit. Source and deterministic checks establish the former exact-phrase contract and separate human-review gates. Metadata-only native traces cannot reveal combined-reply, Markdown or repository-readiness prompt content, so the release makes no claim about those user-visible loops. Fixture results are limited to exercised cases; no general prevalence or model-quality claim is made. [Decision and evidence](decisions/autonomy-by-default.md)
+- Uses the user's implementation request as the normal authorization provenance for material task contracts.
+- Applies global HAES in unadopted repositories without prompting to adopt them. Initialization and maintenance remain explicit.
+- Uses technical acceptance as the delivery result. Separate human acceptance is recorded only when the user supplies it.
+- Retains Codex native candidate review, worktree checks, documentation gates and router state migration to `task-router/data-haes-v2`.
 
 ## 1.2.3
 
-- Adds public architecture and workflow documentation, contribution guidance and a private vulnerability reporting policy.
-- Ships the first MIT-licensed stable package. The same MIT license is in the source tree, complete ZIP and installed router runtime. Bundled dependencies retain their own notices. [MIT license](../LICENSE)
+- Adds public architecture, contributing guidance, vulnerability reporting and the first MIT-licensed release with dependency notices.
 
 ## 1.2.2
 
-- Verifies a second file handle when Windows path metadata omits the volume serial. The reader checks that both handles identify the same file before accepting the receipt.
+- Verifies Windows path and file-handle identity when volume metadata differs.
 
 ## 1.2.1
 
-- Normalizes the equivalent Windows volume serials reported by path and handle stats when verifying an adoption receipt. Exact file identity, bounded reads, and receipt digest checks remain required.
+- Normalizes equivalent Windows volume serials in adoption evidence.
 
 ## 1.2.0
 
-- Offers repository initialization, session-only global use, or persistent opt-out before material engineering.
-- Adds verified repository status and doctor checks, versioned adoption assets, repair, update and rollback.
-- Carries an authorized adoption baseline into the separately approved feature scope without creating a Git commit.
+- Adds versioned repository initialization, adoption receipts, maintenance and rollback.
 
 ## 1.1.1
 
-- Treats a new externally visible capability as material even when the implementation is small. A separate recorded approval precedes changes or implementation delegation.
-- Uses the installed knowledge bootstrap for authorized first-project indexing.
-- Updates a previously migrated Codex home while preserving its verified legacy installation record and rollback chain.
+- Treats new public capabilities as material and adds a reviewed repository knowledge bootstrap.
 
 ## 1.1.0
 
-- Canonical TypeScript router, deployment templates, hook guard, policies, knowledge tooling and evaluation sources.
-- Global workflow for projects without repository configuration, and an authorization-scoped bootstrap for new owned projects.
-- Release-backed installation, legacy migration, doctor, update and rollback.
-- Platform CI and independently testable adoption paths.
+- Introduces the Codex-oriented router, policy package, knowledge tools, hooks and evaluation fixtures.

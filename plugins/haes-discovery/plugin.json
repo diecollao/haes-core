@@ -1,0 +1,24 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "haes-discovery",
+  "version": "1.5.0",
+  "description": "Find HAES Core setup, runtime support, and lifecycle commands.",
+  "author": {
+    "name": "Diego Collao",
+    "url": "https://github.com/diecollao"
+  },
+  "license": "MIT",
+  "extensions": {
+    "com.openai": {
+      "onboardingSkill": "./skills/haes-discovery/SKILL.md",
+      "interface": {
+        "displayName": "HAES Core",
+        "shortDescription": "Find HAES Core setup and runtime support.",
+        "longDescription": "Discover how to set up, configure, update, and inspect HAES Core for Codex or Claude Code.",
+        "developerName": "Diego Collao",
+        "category": "Developer tools",
+        "capabilities": ["Read"]
+      }
+    }
+  }
+}

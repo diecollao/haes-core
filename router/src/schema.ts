@@ -12,11 +12,21 @@ export const domain = z.enum(['general', 'frontend', 'backend', 'research', 'dis
 export const complexity = z.enum(['trivial', 'standard', 'complex', 'critical', 'unknown']);
 export const role = z.enum(['orchestrator', 'worker', 'explorer', 'docs_researcher', 'reviewer', 'security_reviewer', 'architecture_reviewer', 'project_specialist']);
 export const binding = z.object({ model: modelId, effort }).strict();
+export const haesRolePolicySchema = z.object({
+  lead: binding,
+  escalation: binding.optional(),
+}).strict().superRefine((policy, ctx) => {
+  if (policy.escalation && ['low','medium','high','xhigh','max','ultra'].indexOf(policy.escalation.effort)
+      < ['low','medium','high','xhigh','max','ultra'].indexOf(policy.lead.effort)) {
+    ctx.addIssue({code:'custom',message:'escalation effort must be at least the Lead effort'});
+  }
+});
 export const specialistSchema = z.object({ id, role, model: modelId.optional(), effort: effort.optional(), fixedBinding: z.boolean().default(false), project: id.optional() }).strict();
 export const catalogSchema = z.object({
   observedAt: ref.optional(), source: ref.optional(),
   models: z.array(z.object({ id: modelId, efforts: z.array(effort).min(1).max(6) }).strict()).min(1).max(30),
   specialists: z.array(specialistSchema).max(40),
+  haesRolePolicy: haesRolePolicySchema.optional(),
   projectReviewPolicies: z.array(z.object({project:id,domain:z.array(domain).min(1).max(11),specialistIds:z.array(id).min(1).max(15)}).strict()).max(100).default([]),
   runtime: z.object({ maxConcurrentAgents: z.number().int().min(1).max(6), nestedSupportVerified: z.boolean(), primaryModel: modelId.optional(), primaryEffort: effort.optional() }).strict(),
 }).strict().superRefine((c, ctx) => {
@@ -24,6 +34,10 @@ export const catalogSchema = z.object({
   for (const s of c.specialists) {
     if (s.fixedBinding && (!s.model || !s.effort)) ctx.addIssue({code:'custom',message:'fixed bindings require model and effort'});
     if (s.model && !c.models.some(m => m.id === s.model && (!s.effort || m.efforts.includes(s.effort)))) ctx.addIssue({code:'custom',message:'specialist binding unavailable'});
+  }
+  if (c.haesRolePolicy) for (const b of [c.haesRolePolicy.lead,c.haesRolePolicy.escalation].filter(Boolean)) {
+    if (!c.models.some(m => m.id === b!.model && m.efforts.includes(b!.effort)))
+      ctx.addIssue({code:'custom',message:'HAES role binding unavailable in catalog'});
   }
   for (const policy of c.projectReviewPolicies) for (const specialistId of policy.specialistIds) {
     const specialist=c.specialists.find(s=>s.id===specialistId);

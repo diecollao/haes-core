@@ -1,92 +1,86 @@
 # HAES Core
 
-The Hierarchical Agent Engineering System (HAES) gives Codex a local workflow for scoping, delegating and independently verifying software changes. Routine work stays with the main session. A material change gets a versioned contract bound to the user's actual request, a technical owner and verification against the exact Git candidate.
+HAES Core is a local engineering workflow for Codex and Claude Code. It distributes standalone role tools for native sessions, with an optional managed router integration that adds enforceable workflow checks where native evidence is supported.
 
-[Download v1.3.0](https://github.com/diecollao/haes-core/releases/tag/v1.3.0) · [Installation](docs/INSTALL.md) · [Knowledge index](docs/INDEX.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
+[HAES Core 1.5.0 downloads](https://github.com/diecollao/haes-core/releases/tag/v1.5.0) · [Install guide](docs/INSTALL.md) · [Compatibility](docs/COMPATIBILITY.md) · [Knowledge index](docs/INDEX.md)
 
-## Install and try it
+## Quick Start
 
-You need Python 3.11+, Node.js 22.13+ and Git on your `PATH`. Native agent work also requires a compatible Codex Desktop or CLI with App Server support and access to the requested model bindings. The release ZIP includes the router's production dependencies. Installation and local MCP verification can run offline without model credentials.
-
-Download `HAES-Core-1.3.0.zip` and `SHA256SUMS` from the release. Compare the computed SHA-256 with the matching line in `SHA256SUMS` before extracting.
+Install Python 3.11 or newer, Node.js 22.13 or newer, and Git. Download the ZIP and `SHA256SUMS` from GitHub Releases, verify the matching SHA-256, and run this command from the extracted directory.
 
 ```text
-python -c "from hashlib import file_digest; print(file_digest(open('HAES-Core-1.3.0.zip', 'rb'), 'sha256').hexdigest())"
+python -B -m haes_cli setup
 ```
 
-From the extracted directory, replace `PATH_TO_CODEX_HOME` with your intended Codex home, or use a disposable directory for a first trial.
+The release also provides a local npm tarball. After verifying its checksum, run `npx --yes ./haes-core-1.5.0.tgz setup` from the directory containing the tarball. To install from source, run `python -B build_package.py`, then `node bin/haes.cjs setup`.
+
+New installs default to Native mode. The setup wizard detects installed runtimes and offers a runtime, global or repository scope, and a configurable role profile. It displays the complete plan for final confirmation before writing files. Use explicit settings for CI:
 
 ```text
-python install.py doctor --codex-home PATH_TO_CODEX_HOME
-python install.py install --codex-home PATH_TO_CODEX_HOME
-python install.py verify --codex-home PATH_TO_CODEX_HOME
+python -B -m haes_cli setup --runtime codex --mode native --scope global --profile balanced --discover --yes --json
+python -B -m haes_cli setup --runtime claude --mode native --scope repository --root PATH_TO_REPOSITORY --profile balanced --yes --json
+python -B -m haes_cli setup --runtime both --mode managed --scope global --profile quality --discover --yes
 ```
 
-Restart Codex after installation or an update. Open a project as usual and describe the work in your own words.
+## Choose a mode
 
-- “Fix the typo in the installation guide.” A mechanical change can be handled directly.
-- “Add a `--format json` option to the report command, preserve the existing text output, and verify both modes.” This material change gets a contract bound to the request and independent candidate review. Global HAES works in a repository without project-level adoption; adoption remains an explicit separate operation.
+Native mode copies standalone role tools and instructions into the selected runtime's configuration. It does not register an MCP server. Native runtime sessions execute the shared engineering protocol and local knowledge tools cooperatively.
 
-Use the newer release's `install.py update --codex-home PATH_TO_CODEX_HOME`, then `verify`. For v1.3.0, finish active HAES tasks and restart Codex before resuming so sessions use the new ledger namespace. Use `rollback` to restore the previous verified installation or the original integration. Repository adoption is a separate, optional operation with its own read-only plan, maintenance and rollback. [Install and maintenance](docs/INSTALL.md) · [Repository adoption](docs/ADOPTION.md) · [Compatibility](docs/COMPATIBILITY.md)
+Managed mode also registers the task router. Codex can use its verified evidence and lifecycle checks, subject to supported model bindings. Claude Managed remains read-only until Claude native evidence readers are available. Existing 1.4.0 or legacy Codex Managed installations keep their detected mode during migration/update unless the user explicitly switches modes.
 
-## Architecture and workflow
-
-```mermaid
-flowchart TD
-    User["Developer"] --> Principal["Principal in Codex"]
-    Principal -->|"Routine work"| Direct["Direct implementation or bounded investigation"]
-    Principal -->|"Request and contract provenance"| Scope["Bounded material scope"]
-    Scope --> Lead["Engineering Lead"]
-    Lead --> Explorer["Bounded exploration"]
-    Explorer --> Plan["Dependency DAG and file ownership"]
-    Lead --> Plan
-    Plan --> Worker["Ready implementation units"]
-    Worker --> Candidate["Lead integrates and verifies the candidate"]
-    Candidate --> Review["Principal and required specialist review"]
-    Review --> Accept["Technical acceptance"]
-    Accept -.->|"distinct decision when provided"| Human["Human acceptance"]
-    Principal -. "Scope, candidate checks and review" .-> Router["Local Task Router MCP"]
-    Lead -. "DAG, reservations and delivery" .-> Router
-    Lead -. "Read authoritative sources" .-> Knowledge["Repository docs, local graph and tests"]
+```text
+haes status --json
+haes setup --mode managed --runtime codex --scope global --discover --yes
+haes config --mode native --dry-run --json
+haes config --mode native --yes
+haes update --mode managed --yes
+haes rollback --yes
 ```
 
-| Role | Responsibility |
-|---|---|
-| Principal | Bind the actual user request to the scope, verify the submitted candidate independently and report technical acceptance. Record a separate human decision if the user provides one. |
-| Engineering Lead | Explore the code and relevant knowledge, plan dependencies, assign owned paths, integrate changes and deliver checks and documentation evidence. |
-| Explorer and Worker | Investigate a bounded question or implement and verify a scoped unit. Independent units may run in parallel when their write scopes are disjoint. |
-| Review specialists | Inspect the stable candidate for the contract's required review domains. Their effective permissions come from the runtime. |
+`status` reports the installed mode, selected runtime and its router access. Use `config --mode` to change modes in the same version and `update --mode` when updating an older version. Review the summary before switching. [Mode and evidence boundaries](docs/COMPATIBILITY.md)
 
-Codex runs models and manages native threads and permissions. The local Task Router records contracts, user-message provenance, native references, reservations, DAG state, candidate digests, checks and review decisions. The portable catalog describes expected bindings, such as Sol 6.2/xhigh for the Lead and Luna for bounded work. Verify actual availability in the client and account. Native Codex sandbox and approval controls remain authoritative; router workflow does not grant permissions. [Architecture](docs/ARCHITECTURE.md) · [Operating specification](docs/SPECIFICATION.md) · [Router source](router/README.md)
+## Roles and models
 
-### Scoped context and knowledge
+One versioned local configuration defines Principal, Engineering Lead, Explorer, Implementer, Reviewer, Domain Specialist and Escalation. Codex and Claude Code have separate model bindings with Economy, Balanced, Quality and Custom profiles. These presets are starting policy hypotheses, not measured universal rankings. The Principal inherits the active native session model. HAES does not silently switch it.
 
-Start with repository instructions and `docs/INDEX.md` or the project's existing map. Follow a bounded set of links to the architecture, decisions, contracts and tests that govern the task. The local knowledge graph walks index-linked Markdown and optional metadata to surface relevant paths and evidence. Documents, code and tests remain authoritative. Installation leaves knowledge and task state local, and an authorized bootstrap can create a missing index from reviewed sources. [Knowledge index](docs/INDEX.md) · [Knowledge graph CLI](router/scripts/knowledge-graph.mjs) · [Adoption and bootstrap](docs/ADOPTION.md)
+```text
+haes agents --json
+haes config --codex
+haes config --claude
+haes config --set codex.lead.mode=fixed --set codex.lead.model=MODEL_ID --set codex.lead.effort=high --yes
+haes config export
+haes config import --file haes-config.json --yes
+```
 
-### Dependencies, candidate review and cleanup
+The Codex adapter can ask its App Server for supported model identifiers and reasoning levels. Claude availability depends on its installed version, account and organization. [Configuration details](docs/INSTALL.md)
 
-- The dependency DAG records prerequisites, file ownership and verification for each unit. The router checks for cycles and overlapping parallel writes. For a report change, an output-schema decision can unlock separate formatter and documentation work. Integration and verification then depend on both. [DAG implementation and checks](router/test/dag.test.mjs)
-- The Lead binds delivery evidence to an exact Git candidate digest. The Principal checks the actual files, test results and durable documentation independently. Changed bytes invalidate that review. Technical acceptance is the workflow result; a distinct human acceptance remains optional. [Acceptance checks](router/test/haes.test.mjs)
-- The Lead reserves capacity before native spawn and binds the observed thread to its record. The portable policy caps child slots at six including the Lead. A slot is released on matching terminal evidence with confirmed slot release. Unknown activity stays accounted for. [Reservation checks](router/test/lifecycle.test.mjs)
-- Managed worktrees have explicit owners. A sealed worktree is retired from assignment. Following an authorized push, cleanup verifies the configured remote and ref, publication evidence and candidate ancestry, owned paths, clean contents and activity. Ambiguous cases are retained. Cleanup is a delivery step that must be invoked. [Worktree checks](router/test/worktree-lifecycle.test.mjs)
+## Knowledge and Git worktrees
 
-## Current coverage and roadmap
+Both modes provide the local knowledge graph and reviewed knowledge bootstrap. Native installs only the separately allowlisted standalone tooling set. Managed mode retains the verified Codex repository adoption path. Native mode writes knowledge only from an explicitly reviewed selection. Existing adoption artifacts remain available across a mode switch.
 
-| Status | Scope |
-|---|---|
-| Implemented | Versioned install, verify, update and rollback, optional repository adoption, local knowledge graph, user-message-bound contract authorization, independent candidate review, DAG validation, thread reservations and managed worktree lifecycle. See the [operating specification](docs/SPECIFICATION.md). |
-| Experimental | Synthetic A/B/C/D topology and knowledge pilots compare controlled fixture outcomes. Logical ticks are scheduler steps. Comparative production quality, latency, token usage and cost are unmeasured by these pilots. See the [evaluation protocol](router/docs/evaluation.md). |
-| Planned evaluation | Repeat matched native Codex trials with pinned prompts, workspaces, budgets and independent acceptance checks before promoting routing changes. This is evaluation work in the [protocol](router/docs/evaluation.md). |
+The standalone Git helper plans cleanup for linked worktrees whose HEAD matches the selected push ref. Review the full plan before applying it in Native mode.
 
-Workflow selection depends on Codex following instructions. Router gates apply to actions submitted through the router. A review role alone grants no OS-level read-only enforcement. Windows, Linux and macOS CI cover the portable package and local MCP. Native model execution depends on the client and account, and live worktree process-handle checks are Windows-specific. A fresh install does not add a remote memory connector or enable paid external routing. [Compatibility and boundaries](docs/COMPATIBILITY.md) · [Hook and memory policy](docs/HOOKS.md)
+```text
+haes worktree plan --root PATH_TO_REPOSITORY --worktree PATH_TO_WORKTREE --remote origin --ref refs/heads/BRANCH
+haes worktree apply --root PATH_TO_REPOSITORY --worktree PATH_TO_WORKTREE --remote origin --ref refs/heads/BRANCH --plan-fingerprint HASH --inactive --yes
+```
 
-## Related research
+Native cleanup requires publication checks and the operator's inactivity confirmation. Managed cleanup uses its existing router protocol for ownership and lifecycle evidence. Both retain ambiguous worktrees. [Installation, graph and worktree commands](docs/INSTALL.md)
 
-These sources inform design choices. Each reports evidence from its own system and setting.
+## Inspect and maintain
 
-- SWE-agent studies how agent-specific tools shape repository navigation, editing and test execution. [Yang et al., 2024](https://arxiv.org/abs/2405.15793)
-- Agentless evaluates a staged localization, repair and patch-validation workflow and motivates a simple baseline for engineering tasks. [Xia et al., 2024](https://arxiv.org/abs/2407.01489)
-- Anthropic describes when composable workflows, parallelization and evaluator loops are worth their coordination cost. [Building effective agents, 2024](https://www.anthropic.com/research/building-effective-agents)
-- Anthropic's Research system describes scoped parallel delegation, evaluation and reliability trade-offs in a deployed research setting. [Multi-agent research system, 2025](https://www.anthropic.com/research/multi-agent-research-system)
+```text
+haes status --json
+haes doctor --discover --json
+haes update --dry-run --json
+haes update --yes
+haes rollback --dry-run --json
+haes rollback --yes
+haes uninstall --yes
+```
 
-Build the versioned ZIP from source with `python -B build_package.py`. HAES Core v1.3.0 carries the MIT license in the release ZIP and installed router runtime. Bundled dependencies carry their own notices. [Release and provenance details](docs/RELEASES.md) · [MIT license](LICENSE)
+Installation, reconfiguration and removal use versioned ownership records and a local transaction journal. A changed managed resource is reported for review. HAES does not delete task history, repository knowledge or unrelated runtime configuration.
+
+## Current evidence
+
+The 1.5.0 Native smoke checks exercised the Codex App Server and Claude Code 2.1.337 on Windows. Both loaded isolated Native installations with no task-router registration. The release page records hosted CI separately. Authenticated workflows, nested delegation, and live model quality, latency and context measurements remain unverified. [Release evidence](docs/RELEASES.md)

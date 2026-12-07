@@ -1,80 +1,149 @@
-# Installation and maintenance
+# Install and maintain HAES Core
 
-## Requirements
+## Requirements and distribution
 
-- Python 3.11 or newer, Node.js 22.13 or newer, and Git on `PATH`. The release includes production npm dependencies and supports offline installation.
-- Codex Desktop or CLI with native agents/App Server support for live model work. Installation and local MCP tests do not authenticate or request a model.
+The shared CLI requires Python 3.11 or newer, Node.js 22.13 or newer, and Git. Codex and Claude Code provide their own model access, permissions and native execution.
 
-## Inspect and install
+Download the versioned ZIP or npm tarball and `SHA256SUMS` from GitHub Releases. Verify the checksum for the file you downloaded. [HAES Core 1.5.0](https://github.com/diecollao/haes-core/releases/tag/v1.5.0)
 
-Get the versioned ZIP and `SHA256SUMS` from the canonical release page. Compare the archive's SHA-256 with the checksum entry for that exact filename, then unpack it to a stable location. Run these commands from the extracted directory. [Canonical GitHub releases](https://github.com/diecollao/haes-core/releases)
+From an extracted release ZIP, use the shared Python CLI.
+
+```text
+python -B -m haes_cli --help
+python -B -m haes_cli setup
+```
+
+To launch the downloaded npm tarball, run `npx --yes ./haes-core-1.5.0.tgz setup`. This uses the local file. To install from a source checkout, run `python -B build_package.py` and then `node bin/haes.cjs setup`.
+
+The interactive wizard detects installed runtimes and offers Codex, Claude Code or both, an installation scope, an initial role profile, and Native or Managed mode. It shows the exact plan and asks for final confirmation before applying. Use `--dry-run --json` to inspect without writes or `--yes` to apply the declared choices non-interactively. For CI, provide all choices and `--yes`; `--json` returns the plan/result as structured data.
+
+## Native and Managed modes
+
+Native mode copies standalone agents, skills and instructions to the selected runtime, plus a separately allowlisted set of standalone local tools. It does not register a task-router MCP or create the Managed task ledger. The selected runtime follows the shared protocol cooperatively. Native mode uses the same role configuration, knowledge graph and repository bootstrap tools as Managed mode.
+
+Managed mode also starts the task-router MCP. Codex uses verified Codex-native evidence paths for its managed workflow, subject to supported model bindings. Claude Managed exposes read-only inspection until Claude request provenance, subagent lifecycle and workspace evidence can be read and verified.
+
+New installations default to Native. Existing 1.4.0 Managed and legacy Codex Managed registrations are detected and retained during migration or update unless a mode switch is requested. Use `update` for an installed older shared-CLI version; `setup` is for a new scope or the already-installed package version. Existing adoption artifacts are preserved. Inspect the current selection first:
+
+```text
+haes status --json
+```
+
+Use `setup --mode` when explicitly changing a setup's mode. Use `config --mode` to change modes without changing package versions. Use `update --mode` when upgrading an older installed release:
+
+```text
+haes setup --runtime codex --mode native --scope global --profile balanced --discover --yes
+haes setup --runtime both --mode managed --scope global --profile quality --discover --dry-run --json
+haes config --mode managed --dry-run --json
+haes config --mode managed --yes
+haes update --mode native --dry-run --json
+haes update --mode native --yes
+```
+
+Global settings use each selected runtime's account home. Repository scope requires a Git checkout and writes runtime-native project configuration. Machine-specific model bindings, installation state, journals, backups and task history stay outside shared repositories.
+
+## Roles and profiles
+
+The versioned local configuration separates role meaning from runtime binding. Roles are Principal, Engineering Lead, Explorer, Implementer, Reviewer, Domain Specialist and Escalation. Codex and Claude Code each receive independent model and effort bindings. Economy, Balanced, Quality and Custom presets are editable policy hypotheses. They do not rank models universally.
+
+The Principal inherits the active runtime session model. HAES does not alter that choice or change authentication. Codex can query its installed App Server for available identifiers and efforts. Claude model access depends on the installed client, account and organization. A profile selection cannot prove that a user's account can run a particular model.
+
+```text
+haes agents --json
+haes config --codex
+haes config --claude
+haes config --profile custom --set codex.lead.mode=fixed --set codex.lead.model=MODEL_ID --set codex.lead.effort=high --yes
+haes config --mode native --set claude.lead.mode=fixed --set claude.lead.model=sonnet --set claude.lead.effort=high --dry-run --json
+haes config export > haes-config.json
+haes config import --file PATH_TO_CONFIG_JSON --yes
+haes doctor --discover --json
+```
+
+`config export` and `config import` carry role preferences only. Keep credentials, conversations and runtime task state out of exported files.
+
+## Knowledge tools and project setup
+
+Use `haes graph` to query the local repository knowledge index. With no action it validates the index. Supported actions are `find`, `domain`, `node`, `related`, `impact`, `validate` and `export`. The graph reads existing linked documentation and optional metadata. It remains local and source documents remain authoritative. `haes init plan` prepares a read-only plan for new knowledge. Apply requires the reviewed selection; Native bootstrap writes only the approved `docs/INDEX.md` scope.
+
+```text
+haes graph validate --root PATH_TO_REPOSITORY
+haes graph find "release process" --root PATH_TO_REPOSITORY
+haes graph impact src/example.py --root PATH_TO_REPOSITORY
+haes init plan --root PATH_TO_REPOSITORY
+haes init apply --root PATH_TO_REPOSITORY --selection SELECTION_JSON --yes
+```
+
+Native mode uses the shared graph and bootstrap tools without router registration. Managed Codex mode retains its existing repository adoption and native approval path. Existing adoption receipts and artifacts remain intact across a mode switch. Applying adoption remains separately scoped and uses the established approval flow.
+
+## Safe Git worktree cleanup
+
+The CLI can inspect a worktree and prepare a removal plan when its branch publication is verifiable. Native cleanup requires a fully qualified destination ref and an operator confirmation that the checkout is inactive.
+
+```text
+haes worktree plan --root PATH_TO_REPOSITORY --worktree PATH_TO_WORKTREE --remote origin --ref refs/heads/BRANCH
+haes worktree apply --root PATH_TO_REPOSITORY --worktree PATH_TO_WORKTREE --remote origin --ref refs/heads/BRANCH --plan-fingerprint PLAN_HASH --inactive --yes
+```
+
+Review the exact fingerprint in the current plan. The helper checks a clean, registered linked worktree, its local recovery history, and the exact branch tip at the configured push endpoint. The `--inactive` flag supplies the operator's assertion. Use the task-router's cleanup protocol when running HAES in Managed mode.
+
+## Status, update and recovery
+
+```text
+haes status --json
+haes doctor --json
+haes update --dry-run --json
+haes update --yes
+haes doctor --recover --yes --json
+```
+
+Status reports the installed version, mode, selected runtimes and available access level for the active scope. Re-run the same `--scope` and `--root` used at installation for repository-scoped maintenance.
+
+Updates and mode changes plan files before writes. Versioned installation manifests record owned files, sections and JSON keys. A local lock and transaction journal record before and after states. Recovery restores only files that still match one of those states. Later independent edits stop recovery for review.
+
+## Rollback and removal
+
+`rollback` restores the previous HAES configuration for the chosen scope, including a prior mode or version when a checkpoint exists. It refuses to overwrite changed files, legacy resources or preferences changed in another scope. `uninstall` removes only resources recorded as HAES-managed. Both commands check for changes and preserve conflicts. They retain router history, shared knowledge, cached releases and unrelated runtime settings.
+
+```text
+haes rollback --dry-run --json
+haes rollback --yes
+haes uninstall --dry-run --json
+haes uninstall --yes
+```
+
+Use the original scope for each operation. If a runtime was configured globally, inspect that global scope before creating a separate repository installation.
+
+## Marketplace discovery
+
+The Codex and Claude marketplaces expose a shared discovery-only plugin. The plugin explains setup and points to the same CLI; it does not register a router or duplicate runtime tools. Check the marketplace list before adding the checkout so the same marketplace is not registered twice. Adding the marketplace lists the guide; run the CLI once for the desired scope and runtime rather than installing the plugin as a second copy of HAES.
+
+```text
+codex plugin marketplace list
+codex plugin marketplace add PATH_TO_HAES_CHECKOUT
+codex plugin list --marketplace haes-core --available --json
+claude plugin marketplace list
+claude plugin validate plugins/haes-discovery
+claude plugin marketplace add PATH_TO_HAES_CHECKOUT
+claude plugin marketplace list
+```
+
+The Codex listing and Claude Code 2.1.337 local validation/registration checks are 1.4.0 Windows observations, not a fresh 1.5.0 run. A marketplace entry only makes the discovery guide available. Use the CLI to install a selected mode.
+
+## Legacy Codex installation
+
+The v1.3.0 `install.py` interface remains for existing installations that have not switched to the shared CLI:
 
 ```text
 python install.py doctor --codex-home PATH_TO_CODEX_HOME
-python install.py install --codex-home PATH_TO_CODEX_HOME
 python install.py verify --codex-home PATH_TO_CODEX_HOME
-```
-
-The installer verifies the package manifest, copies the runtime into `CODEX_HOME/haes-core/releases/<version>/router`, configures the task-router MCP and installs global instructions, roles and skills. Starting with v1.2.3, the package and installed runtime include the MIT license. The runtime retains dependency notices alongside their packages. `AGENTS.md`, `AGENT_ROUTING.md` and `config.toml` are updated only within HAES managed blocks; text and settings outside those blocks remain yours. An unmanaged router MCP or conflicting role/skill stops installation for review. Restart Codex to load the configuration. [License](../LICENSE)
-
-The installation state records the semantic version, package manifest SHA-256, and hashes of the managed files. Personal configuration and runtime state remain under Codex home, outside the source repository. The package has no credentials, personal conversations, or machine paths. Auth, selected models, profiles, unrelated MCPs/hooks, remote memory and paid routing remain under the developer's control.
-
-Version 1.3.0 installs the new `task-router/data-haes-v2` ledger namespace and, on first startup, seeds it from a consistent validated snapshot of the legacy `task-router/data-haes` state. Existing records remain intact for the prior version. Finish active HAES tasks and restart Codex after updating so an old session does not continue against the former router. Run `verify` and confirm the new router starts successfully before resuming work. Rollback points to the old namespace; v2-only records remain available for a later re-upgrade and are not automatically merged into the old ledger. See the [upgrade and rollback protocol](UPGRADE.md).
-
-Global instructions activate proportionally in projects without repository-level HAES. New-project knowledge bootstrap begins with a read-only plan; applying it needs project-owner confirmation and an approved `docs/INDEX.md` scope. No installation scan injects shared files into arbitrary repositories. [Optional repository adoption](ADOPTION.md)
-
-## Knowledge bootstrap
-
-The installer exposes a verified runtime wrapper:
-
-```text
-python install.py bootstrap --codex-home PATH_TO_CODEX_HOME --root PROJECT --mode plan
-python install.py bootstrap --codex-home PATH_TO_CODEX_HOME --root PROJECT --mode apply --selection SELECTION.json --owner-confirmed --approved-scope docs/INDEX.md
-```
-
-The apply operation is guarded by the bootstrap tool's current inventory fingerprint and ownership/scope checks. Plan mode is read-only.
-
-## Existing task-router migration
-
-Do not install over a separately managed router. `doctor` reports the detected installation and state locations. Use the explicit migration only when its legacy installation manifest, source root, and managed blocks validate:
-
-```text
-python install.py migrate --codex-home PATH_TO_CODEX_HOME
-```
-
-When an existing managed MCP points to a personal catalog, migration copies that catalog to `CODEX_HOME/haes-core/local/runtime-catalog.json` and uses it as a local overlay. The original and copy remain outside the canonical repository. To select another catalog explicitly, add `--catalog-overlay PATH`.
-
-Migration backs up complete original bytes of every changed file before modifying it. It strips exact legacy blocks; if their text was revised, the entire current file must match a historical HAES seed hash and the unique managed markers before it can be replaced. A prior `AGENT_ROUTING.md` that was verified as HAES-seeded is preserved in full in the migration backup while the canonical bounded routing block replaces it. Model/auth/profile settings, unrelated connectors and hooks, both old and HAES state directories, histories, and non-HAES role/skill overrides are preserved. A role or skill is updated only when a historical HAES seed manifest proves the current bytes are still HAES-installed. Overrides are listed in migration state. Ambiguous paths or blocks stop before switching.
-
-An applying migration writes a recovery journal before switching. Following interruption, inspect with `doctor` and run:
-
-```text
-python install.py recover-migration --codex-home PATH_TO_CODEX_HOME
-```
-
-Recovery either verifies a completed Core install or restores verified backups. A later edit that differs from both journaled states causes a safe stop.
-
-## Doctor, tests and update
-
-```text
-python install.py doctor --codex-home PATH_TO_CODEX_HOME
-python install.py verify --codex-home PATH_TO_CODEX_HOME
-python -m unittest discover -s tests -v
-```
-
-The test suite installs into temporary Codex homes, exercises the router using real local MCP stdio, and checks migration, preservation, recovery and rollback. `HAES_SKIP_NATIVE_ADOPTION=1` skips only the Codex App Server portion when CI has no Codex installation; MCP and fixture coverage still runs.
-
-For an update, unpack the new semantic release beside the old one and run its installer. The installer checks release and package hashes and refuses managed drift. Restart Codex after verification. Historical releases and state remain available. [Release upgrade protocol](UPGRADE.md)
-
-```text
 python install.py update --codex-home PATH_TO_CODEX_HOME
-python install.py verify --codex-home PATH_TO_CODEX_HOME
-```
-
-## Rollback
-
-```text
 python install.py rollback --codex-home PATH_TO_CODEX_HOME
 ```
 
-Rollback verifies current managed bytes before restoring them. A first install restores original files; an update restores the previous functioning Core version; an explicit legacy migration restores the verified full-file snapshots and old integration. Router history and versioned runtime directories are retained for recovery. Do not delete task-router state as an uninstall shortcut.
+Do not interleave the legacy installer with the shared CLI on the same home. New shared-CLI setup detects the prior installation and preserves its version, preferences and repository adoption artifacts. It retains Managed mode until a mode switch is explicitly requested.
+
+## Security, privacy and teams
+
+Native mode relies on the host runtime following installed instructions. Managed Codex adds router checks to the actions and evidence passed through that router. A Managed Claude router is read-only until Claude evidence readers are implemented. Neither mode overrides native authentication, sandbox, tool permissions or organization policy.
+
+Personal role bindings, auth, local runtime state, journals, records and backups stay outside shared repositories. Teams can share source policy and marketplace discovery. Each developer selects Native or Managed for their installed runtime and account. Never add credentials, local task state, private model preferences or machine-specific paths to shared source control.

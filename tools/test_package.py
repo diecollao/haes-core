@@ -21,10 +21,11 @@ def main():
                 if path.is_absolute() or ".." in path.parts or ":" in member.filename or "\\" in member.filename:
                     raise ValueError(f"Unsafe release entry: {member.filename}")
             bundle.extractall(extracted)
-        subprocess.run(
-            [sys.executable, "-B", "-m", "unittest", "discover", "-s", "tests", "-p", "test_installation.py", "-v"],
-            cwd=extracted, check=True,
-        )
+        for pattern in ("test_installation.py", "test_cli.py", "test_claude_adapter.py"):
+            subprocess.run(
+                [sys.executable, "-B", "-m", "unittest", "discover", "-s", "tests", "-p", pattern, "-v"],
+                cwd=extracted, check=True,
+            )
 
 
 if __name__ == "__main__":
