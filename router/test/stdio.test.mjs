@@ -13,7 +13,8 @@ test('real stdio MCP initialize/list/call approval/route/start/status protocol',
  let stderr='';transport.stderr?.on('data',chunk=>stderr+=chunk);
  const client=new Client({name:'task-router-tests',version:'1.0.0'});t.after(()=>client.close());await client.connect(transport);
  const list=await client.listTools();const names=list.tools.map(tool=>tool.name);
- for(const name of ['approve_scope','inspect_candidate','reserve_capacity','submit_plan','record_human_decision'])assert.ok(names.includes(name),name);
+ for(const name of ['approve_scope','inspect_scope_authorization','authorize_scope','inspect_candidate','reserve_capacity',
+   'submit_plan','record_human_decision','inspect_human_decision','record_natural_human_decision']) assert.ok(names.includes(name),name);
  assert.ok(names.every(name=>!['execute','transition','spawn_agent','read_file'].includes(name)));
  const call=async(name,args)=>{const result=await client.callTool({name,arguments:args});assert.equal(result.isError,undefined);return JSON.parse(result.content[0].text);};
  const created=await call('create_task',{taskId:'protocol',contract:contract()});

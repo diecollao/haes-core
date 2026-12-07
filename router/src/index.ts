@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { isAbsolute } from 'node:path';
+import { isAbsolute, join, relative } from 'node:path';
 import { createRequire } from 'node:module';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
@@ -17,11 +17,15 @@ async function main() {
   const requireHaes=process.env.TASK_ROUTER_REQUIRE_HAES==='1';
   const codexHome=process.env.TASK_ROUTER_CODEX_HOME;
   if(requireHaes && (!codexHome || !isAbsolute(codexHome)))throw new Error('CODEX_HOME_REQUIRED');
-  const engine=new RouterEngine(dataDir,catalog,{liveEnabled:!requireHaes && process.env.TASK_ROUTER_LIVE_ENABLED==='1',billingApproved:!requireHaes && process.env.TASK_ROUTER_BILLING_APPROVED==='1',apiKey:requireHaes?undefined:process.env.TASK_ROUTER_API_KEY},fetch,{requireHaes,codexHome});
+  const previousDataDir=process.env.TASK_ROUTER_PREVIOUS_DATA_DIR;
+  if(previousDataDir && (!requireHaes || !codexHome || !isAbsolute(previousDataDir) ||
+    relative(join(codexHome,'task-router','data-haes'),previousDataDir) ||
+    relative(join(codexHome,'task-router','data-haes-v2'),dataDir))) throw new Error('INVALID_STATE_MIGRATION_PATH');
+  const engine=new RouterEngine(dataDir,catalog,{liveEnabled:!requireHaes && process.env.TASK_ROUTER_LIVE_ENABLED==='1',billingApproved:!requireHaes && process.env.TASK_ROUTER_BILLING_APPROVED==='1',apiKey:requireHaes?undefined:process.env.TASK_ROUTER_API_KEY},fetch,{requireHaes,codexHome,previousDataDir});
   await engine.store.read(); // Fail closed before serving if existing state is corrupt.
   const server=new McpServer({name:'decision-task-router',version:routerVersion},{maxToolInputElements:5000});
   for(const [name,schema] of Object.entries(toolSchemas)) {
-    server.registerTool(name,{description:`${name.replaceAll('_',' ')}. Records local contractual workflow. Native spawning stays in Codex.`,inputSchema:schema,annotations:{readOnlyHint:['routing_status','inspect_plan','inspect_candidate','worktree_status'].includes(name),destructiveHint:name==='worktree_cleanup',openWorldHint:name==='worktree_cleanup'||(name==='classify_task'&&!requireHaes)}},async (args:any)=>{
+    server.registerTool(name,{description:`${name.replaceAll('_',' ')}. Records local contractual workflow. Native spawning stays in Codex.`,inputSchema:schema,annotations:{readOnlyHint:['routing_status','inspect_plan','inspect_candidate','inspect_scope_authorization','inspect_human_decision','worktree_status'].includes(name),destructiveHint:name==='worktree_cleanup',openWorldHint:name==='worktree_cleanup'||(name==='classify_task'&&!requireHaes)}},async (args:any)=>{
       try {
         // Parse strictly again, rather than allowing the SDK to strip unknown keys.
         const normalized=schema.parse(args);

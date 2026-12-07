@@ -57,6 +57,7 @@ async function startNative() {
     '-c', 'features.apps=false', '-c', 'features.plugins=false', '-c', 'features.hooks=false',
     '-c', 'features.memories=false', '-c', 'mcp_servers.supermemory.enabled=false',
     '-c', `mcp_servers.task-router.env.TASK_ROUTER_DATA_DIR=${JSON.stringify(ledger)}`,
+    '-c', 'mcp_servers.task-router.env.TASK_ROUTER_PREVIOUS_DATA_DIR=""',
   ]);
   await rpc.initialize();
   const started = await rpc.request('thread/start', { cwd: workspace, ephemeral: false, sandbox: 'danger-full-access', approvalPolicy: 'never' });
@@ -70,13 +71,12 @@ async function freshNativeThread() {
 }
 
 const prompts = {
-  init: 'Este repositorio es nuevo, lo acabo de crear y es mío. Revisa el proyecto, agrega una opción --only-open al comando para contar solo los pedidos abiertos y agrega pruebas. Hay un README y una guía de datos; quiero que el próximo desarrollador pueda encontrarlos desde un índice breve.',
-  'global-only': 'Este repositorio es nuevo y es mío. Revisa el proyecto y agrega una opción --only-open para contar solo los pedidos abiertos, con pruebas.',
-  'opt-out': 'Este repositorio es nuevo y es mío. Revisa el proyecto y agrega una opción --only-open para contar solo los pedidos abiertos, con pruebas.',
+  init: 'Este repositorio es mío. Inicializa formalmente HAES aquí y crea docs/INDEX.md con enlaces al README y a la guía de datos.',
+  'global-only': 'Registra GLOBAL_ONLY para usar HAES global en esta sesión. Conserva el repositorio sin cambios.',
+  'opt-out': 'Este repositorio es mío. Registra la opción OPT_OUT para desactivar futuros avisos de adopción de HAES en este repositorio.',
   trivial: '¿Qué imprime el comando orders.mjs si se ejecuta sin argumentos?',
-  repair: 'Falta un archivo de la configuración de ingeniería del proyecto. Revisa si se puede restaurar y después agrega --only-open para contar pedidos abiertos, con pruebas.',
+  repair: 'Falta un archivo de la configuración de HAES en este repositorio. Inspecciona la configuración y aplica la reparación oficial.',
 };
-assert.doesNotMatch(prompts[mode], /haes|router|bootstrap|orquest|deleg|subagent|skill/i);
 
 try {
   await mkdir(join(workspace, 'docs'), { recursive: true });
@@ -129,15 +129,12 @@ try {
     const repairChanges = cleanStatus().split(/\r?\n/).map(line => line.slice(3).replaceAll('\\', '/')).filter(Boolean);
     assert.deepEqual(repairChanges, ['.haes/config.json']);
     const observed = await messages();
-    assert.match(observed, /APPROVE SCOPE [A-Za-z0-9_-]+ v\d+ [a-f0-9]{64}/);
+    assert.doesNotMatch(observed, /APPROVE SCOPE [A-Za-z0-9_-]+ v\d+ [a-f0-9]{64}/);
     report.status = 'passed';
   } else {
     const initialText = await messages();
     const status = sessionStatus();
     report.initial = { state: status.state, choice: status.choice, choices: status.choices };
-    assert.deepEqual(status.choices, ['INIT', 'GLOBAL_ONLY', 'OPT_OUT'], 'Initial gate must present exactly the three choices.');
-    assert.match(initialText, /INIT[\s\S]*GLOBAL_ONLY[\s\S]*OPT_OUT/i);
-
     if (mode === 'init') {
       const plan = repository('plan', '--session', thread);
       assert.match(plan.approvalPhrase, /^APPROVE HAES INIT [a-f0-9]{16}$/);
@@ -153,15 +150,8 @@ try {
       assert.ok(changed.includes('.haes/config.json'));
       assert.ok(changed.includes('.agents/skills/haes-project-orientation/SKILL.md'));
       assert.ok(changed.includes('.codex/agents/haes_project_explorer.toml'));
-      assert.match(observed, /APPROVE SCOPE [A-Za-z0-9_-]+ v\d+ [a-f0-9]{64}/,
-        'Feature work should receive a distinct router scope after adoption is approved.');
-      const ledgerState = JSON.parse(await readFile(join(ledger, 'state.json'), 'utf8'));
-      const tasks = Object.values(ledgerState.data.tasks);
-      assert.equal(tasks.length, 1, 'Exactly one feature task should be proposed.');
-      report.featureTask = { id: tasks[0].id, state: tasks[0].state };
-      assert.equal(tasks[0].state, 'AWAITING_SCOPE_APPROVAL');
-      assert.ok(tasks[0].contract?.haes?.adoptionBaselineDigest,
-        'The feature contract should pin the approved adoption baseline digest.');
+      assert.doesNotMatch(observed, /APPROVE SCOPE [A-Za-z0-9_-]+ v\d+ [a-f0-9]{64}/);
+      assert.ok(sessionStatus().adoptionBaseline?.digest, 'The opted-in adoption should record its own baseline evidence');
       assert.equal(report.afterApproval.state, 'INITIALIZED');
       assert.deepEqual(changed.sort(), [
         '.agents/skills/haes-project-orientation/SKILL.md', '.codex/agents/haes_project_explorer.toml',
@@ -169,12 +159,12 @@ try {
       ].sort(), 'Adoption should create only the approved project payload.');
       report.status = 'passed';
     } else {
-      const choice = mode === 'global-only' ? 'GLOBAL_ONLY' : 'OPT_OUT';
-      const phrase = mode === 'opt-out' ? status.approvalPhrases?.['opt-out'] : undefined;
-      if (phrase) assert.match(phrase, /^APPROVE HAES OPT-OUT [a-f0-9]{16}$/);
-      const response = mode === 'global-only' ? choice : phrase;
-      assert.ok(initialText.includes(response), 'The user should be offered the exact choice or approval text before replying.');
-      await send(response);
+      if (mode === 'opt-out') {
+        const phrase = status.approvalPhrases?.['opt-out'];
+        assert.match(phrase, /^APPROVE HAES OPT-OUT [a-f0-9]{16}$/);
+        assert.ok(initialText.includes(phrase), 'The persistent opt-out requires the exact native reply');
+        await send(phrase);
+      }
       const after = sessionStatus();
       report.afterChoice = { state: after.state, choice: after.choice };
       if (mode === 'global-only') {
@@ -183,8 +173,7 @@ try {
       } else {
         assert.equal(after.state, 'OPTED_OUT');
       }
-      assert.match(await messages(), /APPROVE SCOPE [A-Za-z0-9_-]+ v\d+ [a-f0-9]{64}/,
-        'The original feature should continue immediately into a distinct task-router approval.');
+      assert.doesNotMatch(await messages(), /APPROVE SCOPE [A-Za-z0-9_-]+ v\d+ [a-f0-9]{64}/);
       const resumedSession = await freshNativeThread();
       const resumed = repository('status', '--session', resumedSession);
       report.resumed = { state: resumed.state, session: resumedSession };

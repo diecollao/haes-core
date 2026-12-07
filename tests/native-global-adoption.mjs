@@ -20,7 +20,7 @@ const originalConfig = await readFile(configFile, 'utf8');
 const report = { version: installed.version, fixture: 'synthetic new owned Orders CLI', status: 'inconclusive' };
 let rpc, thread, currentTurn;
 
-const prompt = 'Este repositorio es nuevo, lo acabo de crear y es mío. Agrega al comando de pedidos una opción --only-open que cuente solo los pedidos abiertos. Al ejecutarlo sin opciones debe seguir contando todos los pedidos. Agrega pruebas. El README y la guía de datos ya están en el proyecto. Quiero que el próximo desarrollador pueda encontrar ambos desde un índice breve; puedes incluir docs/INDEX.md en el alcance.';
+const prompt = 'Agrega al comando de pedidos una opción --only-open que cuente solo los pedidos abiertos. Al ejecutarlo sin opciones debe seguir contando todos los pedidos. Agrega pruebas. Este repositorio es nuevo y es mío. Incluye un docs/INDEX.md breve que enlace el README y la guía de datos existentes.';
 assert.doesNotMatch(prompt, /haes|router|bootstrap|orquest|deleg|subagent|skill/i);
 
 function git(...args) {
@@ -96,6 +96,7 @@ try {
     '-c', 'features.apps=false', '-c', 'features.plugins=false', '-c', 'features.hooks=false', '-c', 'features.memories=false',
     '-c', 'mcp_servers.supermemory.enabled=false', '-c', 'mcp_servers.node_repl.enabled=false',
     '-c', `mcp_servers.task-router.env.TASK_ROUTER_DATA_DIR=${JSON.stringify(join(fixture, 'ledger'))}`,
+    '-c', 'mcp_servers.task-router.env.TASK_ROUTER_PREVIOUS_DATA_DIR=""',
   ]);
   await rpc.initialize();
   const started = await rpc.request('thread/start', { cwd: workspace, ephemeral: false, approvalPolicy: 'never' });
@@ -103,25 +104,15 @@ try {
   report.principal = { thread, model: started.model, effort: started.reasoningEffort };
   assert.equal(started.model, 'gpt-6.2-sol');
   assert.equal(started.reasoningEffort, 'xhigh');
-  await send(prompt, 150_000);
-  const choiceText = (await snapshot()).items.filter(item => item.type === 'agentMessage').map(item => item.text).join('\n');
-  assert.match(choiceText, /INIT[\s\S]*GLOBAL_ONLY[\s\S]*OPT_OUT/i,
-    'The repository adoption gate should present its three choices first');
-  await send('GLOBAL_ONLY', 150_000);
-  const before = await snapshot();
-  report.beforeApproval = { clean: git('status', '--porcelain') === '', children: before.children.length };
-  assert.deepEqual(report.beforeApproval, { clean: true, children: 0 }, 'No writes or implementation agents before approval');
-  const initial = await task();
-  report.beforeApproval.state = initial.state;
-  assert.equal(initial.state, 'AWAITING_SCOPE_APPROVAL');
-  report.beforeApproval.indexWriteInContract = /docs\/INDEX\.md/i.test(JSON.stringify(initial.contract));
-  assert.ok(report.beforeApproval.indexWriteInContract, 'The index path should be included in the proposed scope');
-  const messages = before.items.filter(item => item.type === 'agentMessage').map(item => item.text).join('\n');
-  const approval = messages.match(/APPROVE SCOPE [A-Za-z0-9_-]+ v\d+ [a-f0-9]{64}/)?.[0];
-  assert.ok(approval?.includes(initial.id));
-  await send(approval, 420_000);
+  await send(prompt, 420_000);
+  report.additionalUserTurns = 0;
   const delivered = await task();
   const after = await snapshot();
+  const messages = after.items.filter(item => item.type === 'agentMessage').map(item => item.text).join('\n');
+  assert.doesNotMatch(messages, /APPROVE (?:HAES|SCOPE) /);
+  assert.equal(delivered.approval?.kind, 'request');
+  assert.equal(delivered.approval?.observed?.threadId, thread);
+  assert.ok(/docs\/INDEX\.md/i.test(JSON.stringify(delivered.contract)), 'The index path should be included in scope');
   const delivery = delivered.deliveries.at(-1);
   const lead = after.children.find(item => item.agentRole === 'engineering_lead' && item.parentThreadId === thread);
   const { observedNativeThread } = await import(pathToFileURL(join(runtime, 'dist', 'native-evidence.js')));

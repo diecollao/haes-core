@@ -6,15 +6,15 @@ The installer adds HAES instructions and native roles to the selected Codex home
 
 ## Repository readiness
 
-Open a repository normally. The Principal reads the local instructions and knowledge index or equivalent, then checks repository readiness. A read-only question or mechanical correction does not prompt for adoption. On the first material request in an uninitialized repository, the Principal retains the request while presenting three choices.
+Open a repository normally. The Principal reads the local instructions and knowledge index or equivalent, then checks repository readiness. A read-only question or mechanical correction does not prompt for adoption. Global HAES applies to material work in an unadopted repository without an adoption prompt; the actual request scopes the feature task.
 
 | Choice | Effect |
 |---|---|
-| `INIT` | Authorize repository adoption against a reviewed inventory. |
-| `GLOBAL_ONLY` | Continue with global HAES for this native thread. A new thread can offer adoption again. |
-| `OPT_OUT` | Suppress future adoption prompts for this Git repository until explicitly enabled. Global HAES remains available. |
+| `INIT` | Explicitly authorize repository adoption against a reviewed inventory. |
+| `GLOBAL_ONLY` | Explicitly defer repository adoption for this native thread. Global HAES remains available. |
+| `OPT_OUT` | Explicitly suppress future adoption prompts for this Git repository until enabled. Global HAES remains available. |
 
-The Principal resumes the original request after the choice and requests the router's separate feature scope approval. A native reply that authorizes adoption or maintenance must match the exact phrase returned by the CLI. The tool checks that reply in existing local Codex history. The shell flag `--approved` is for a developer running the command outside a native session.
+The Principal continues the feature request under global HAES regardless of repository adoption preference. If the user explicitly requests adoption or maintenance, a native reply authorizing that repository operation must be observed using the existing CLI evidence flow. The shell flag `--approved` is for a developer running the command outside a native session. Feature scope provenance is bound to the actual user request and its contract; it is not a separate repository choice or a repeated exact-phrase approval.
 
 Resolve `RUNTIME_ROOT` from `runtimeRoot` in `haes-core/installation.json` under the effective Codex home. Run the registered release's command from anywhere inside the Git checkout. The optional `--codex-home` flag selects a different installed home.
 
@@ -46,7 +46,7 @@ Preferences and transaction records live under `haes-core/repositories/` in the 
 
 Updates replace prior assets only when their bytes match a recognized version. The currently registered release verifies its asset catalog using the SHA-256 from installation. A retained previous release can provide a distinct verified catalog. A developer with a fresh home may update an older installation when its asset hashes match a supported catalog. A distinct older catalog must be available and verified before its files can be replaced.
 
-When observed native adoption writes are the only changes on a clean Git base, the command records the exact resulting snapshot and its local authorization as an adoption baseline. The Principal can include its digest in the separate feature scope. The router verifies the receipt, the registered asset catalog, the completed transaction, the native adoption reply and the current Git snapshot. The baseline paths remain part of the candidate and must retain their bytes and Git index state through delivery. A different native thread or a checkout with unrelated edits follows the existing clean integration rule.
+When observed native adoption writes are the only changes on a clean Git base, the command records the exact resulting snapshot and its local authorization as an adoption baseline. The Principal can include its digest in the feature contract. The router verifies the receipt, the registered asset catalog, the completed transaction, the native adoption reply and the current Git snapshot. The baseline paths remain part of the candidate and must retain their bytes and Git index state through delivery. A different native thread or a checkout with unrelated edits follows the existing clean integration rule.
 
 ## Standalone knowledge bootstrap
 

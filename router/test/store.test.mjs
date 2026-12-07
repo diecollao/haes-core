@@ -39,6 +39,34 @@ test('initialization, persisted revision, stale revisions, and rejected mutation
   assert.match(envelope.digest, /^[0-9a-f]{64}$/);
 });
 
+test('a versioned store starts fresh when there is no prior state and never merges it later', async t => {
+  const { directory } = await setup(t);
+  const old = join(directory, 'old');
+  const current = new JsonStore(join(directory, 'current'), validate, () => ({ count: 0 }), old);
+  assert.deepEqual(await current.read(), { revision: 0, data: { count: 0 } });
+  await assert.rejects(fs.lstat(old), /ENOENT/);
+  const previous = new JsonStore(old, validate, () => ({ count: 5 }));
+  await previous.transact(0, () => ({ count: 6 }));
+  assert.deepEqual(await current.read(), { revision: 0, data: { count: 0 } });
+});
+
+test('invalid or redirected prior state fails closed and is never rewritten', async t => {
+  const { directory } = await setup(t);
+  const old = join(directory, 'old');
+  const currentDir = join(directory, 'current');
+  const current = new JsonStore(currentDir, validate, () => ({ count: 0 }), old);
+  await fs.mkdir(old);
+  const priorPath = join(old, 'state.json');
+  await fs.writeFile(priorPath, 'incomplete state fixture');
+  await assert.rejects(current.read(), /corruption/);
+  assert.equal(await fs.readFile(priorPath, 'utf8'), 'incomplete state fixture');
+  assert.deepEqual(await fs.readdir(currentDir), ['.locks']);
+  const redirect = join(directory, 'redirect');
+  await fs.symlink(old, redirect, process.platform==='win32'?'junction':'dir');
+  const redirected = new JsonStore(join(directory, 'other'), validate, () => ({ count: 0 }), redirect);
+  await assert.rejects(redirected.read(), /Unsafe previous store directory/);
+});
+
 test('cross-process contention preserves every update', { timeout: 25_000 }, async t => {
   const { directory, store } = await setup(t);
   await store.read();

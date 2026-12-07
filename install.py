@@ -28,6 +28,8 @@ ROUTING_BEGIN = "<!-- BEGIN HAES Core routing policy -->"
 ROUTING_END = "<!-- END HAES Core routing policy -->"
 AGENT_RELATIVE = Path("AGENTS.md")
 MANIFEST_RELATIVE = Path("haes-core") / "installation.json"
+LEGACY_CORE_STATE_RELATIVE = Path("task-router") / "data-haes"
+STATE_RELATIVE = Path("task-router") / "data-haes-v2"
 
 
 def sha(data: bytes) -> str:
@@ -112,7 +114,8 @@ def package_payload(home: Path, manifest: dict, preserve_local: bool = False,
         contents[target] = data
 
     codex_path = home.as_posix()
-    data_path = (home / "task-router" / "data-haes").as_posix()
+    data_path = (home / STATE_RELATIVE).as_posix()
+    previous_data_path = (home / LEGACY_CORE_STATE_RELATIVE).as_posix()
     catalog = catalog_path or router / "config/runtime-catalog.json"
     command = router / "dist/index.js"
     config_text = (
@@ -124,6 +127,7 @@ def package_payload(home: Path, manifest: dict, preserve_local: bool = False,
         "startup_timeout_sec = 30\n"
         "\n[mcp_servers.task-router.env]\n"
         f"TASK_ROUTER_DATA_DIR = {json.dumps(data_path)}\n"
+        f"TASK_ROUTER_PREVIOUS_DATA_DIR = {json.dumps(previous_data_path)}\n"
         f"TASK_ROUTER_CATALOG_PATH = {json.dumps(str(catalog))}\n"
         f"TASK_ROUTER_CODEX_HOME = {json.dumps(codex_path)}\n"
         "TASK_ROUTER_REQUIRE_HAES = \"1\"\n"
@@ -228,7 +232,8 @@ def ensure_router_tooling(home: Path, version_root: Path, migration: dict | None
                 or (migration.get("legacyManifestSha256") and migration["legacyManifestSha256"] != sha(raw))):
             raise ValueError("An existing task-router installation owns this CODEX_HOME. Update it using its own installer or use a separate CODEX_HOME.")
     assert_inside_home(home, version_root)
-    assert_inside_home(home, home / "task-router" / "data-haes")
+    assert_inside_home(home, home / LEGACY_CORE_STATE_RELATIVE)
+    assert_inside_home(home, home / STATE_RELATIVE)
 
 
 def backup_and_apply(home: Path, payload: dict[Path, bytes], prior: dict | None) -> dict:
@@ -389,7 +394,7 @@ def install(home: Path, update: bool = False, migration: dict | None = None,
         state = {"schema": "haes-core-installation.v1", "version": VERSION,
                  "canonicalPackageSha256": sha((PACKAGE / "manifest.json").read_bytes()), "managedFiles": managed,
                  "runtimeRoot": str(home / "haes-core" / "releases" / VERSION / "router"),
-                 "stateDir": str(home / "task-router" / "data-haes")}
+                 "stateDir": str(home / STATE_RELATIVE)}
         adoption_assets = manifest["runtimeHashes"].get("scripts/repository-adoption-assets.json")
         if adoption_assets:
             state["repositoryAdoptionAssetsSha256"] = adoption_assets
@@ -473,7 +478,7 @@ def doctor(home: Path) -> None:
         old = json.loads(legacy_path.read_text(encoding="utf-8"))
         print("Legacy task-router installation detected; explicit migration is available after preflight.")
         print(f"Legacy router root: {old.get('root', '<unknown>')}")
-        for candidate in (home / "task-router" / "data", home / "task-router" / "data-haes"):
+        for candidate in (home / "task-router" / "data", home / LEGACY_CORE_STATE_RELATIVE, home / STATE_RELATIVE):
             state = candidate / "state.json"
             if state.is_file():
                 print(f"Preserved state: {candidate} (sha256 {sha(state.read_bytes())})")
@@ -615,7 +620,9 @@ def migrate(home: Path, catalog_overlay: Path | None = None) -> None:
         for path, data in transforms.items():
             atomic_write(path, data)
         record = {"sourceRoot": legacy["root"], "backupRoot": str(backup_root), "backups": backup_records,
-                  "preservedState": [str(p) for p in (home / "task-router" / "data", home / "task-router" / "data-haes") if p.exists()],
+                  "preservedState": [str(home / path) for path in
+                                     (Path("task-router") / "data", LEGACY_CORE_STATE_RELATIVE, STATE_RELATIVE)
+                                     if (home / path).exists()],
                   "preservedLegacyManifest": True,
                   "legacyManifestSha256": sha((home / "task-router" / "installation.json").read_bytes()),
                   "takenOverVerifiedFiles": sorted(takeover),

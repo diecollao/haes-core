@@ -13,7 +13,12 @@ import {
   preservesAdoptionBaseline, readAdoptionBaseline, verifyInstalledAdoptionEvidence,
   type AdoptionBaseline, type VerifyAdoptionEvidence,
 } from './adoption-baseline.js';
-import { observeApproval } from './approval.js';
+import { nativeThreadId, observeApproval } from './approval.js';
+import type { NativeMessageRef } from './native-messages.js';
+import {
+  deliveryInvitation, inspectNativeAuthorization, naturalApprovalSchema, naturalDecisionSchema,
+  observeNaturalAuthorization, scopeProposal,
+} from './natural-authorization.js';
 import { analyzePlan } from './dag.js';
 import { reservationSchema, telemetrySchema, workUnitSchema } from './lifecycle-schema.js';
 import { reserveCapacity, markSpawnAttempt, registerNative, heartbeatReservation, reconcileReservation, cancelUnspawned } from './lifecycle.js';
@@ -33,13 +38,20 @@ const observedApproval=z.object({
   source:z.enum(['local_transcript','desktop_thread_history']),threadId:z.string(),turnId:z.string().optional(),
   itemLine:z.number().int().positive().optional(),messageId:z.string().optional(),
 }).strict();
-const approvalSchema=z.object({hash:z.string().regex(/^[a-f0-9]{64}$/),phrase:z.string(),userMessageRef:z.string(),recordedAt:z.string(),observed:observedApproval.optional()}).strict();
+const approvalSchema=z.union([
+  z.object({hash:z.string().regex(/^[a-f0-9]{64}$/),phrase:z.string(),userMessageRef:z.string(),recordedAt:z.string(),observed:observedApproval.optional()}).strict(),
+  naturalApprovalSchema,
+]);
+const humanDecisionSchema=z.union([
+  z.object({decision:z.enum(['accepted','rejected']),candidateDigest:z.string(),deliveryId:z.string(),userMessageRef:ref,recordedAt:z.string(),observed:observedApproval.optional()}).strict(),
+  naturalDecisionSchema,
+]);
 const taskSchema=z.object({
   id:z.string(), previousTaskId:z.string().optional(), state:z.enum(states), contract:contractSchema.optional(), approval:approvalSchema.optional(),
   classification:classificationSchema.optional(), recommendation:recommendationSchema.optional(),
   execution:executionSchema.optional(), evaluator:evaluatorSchema.optional(), executionReleased:z.boolean().default(false), specialists:z.array(executionSchema),
   deliveries:z.array(deliverySchema.extend({id:z.string(),candidate:candidateIdentitySchema.optional()})), reviews:z.array(reviewSchema.extend({id:z.string(),reviewerRosterId:z.string().optional(),primary:z.boolean()})),
-  humanDecision:z.object({decision:z.enum(['accepted','rejected']),candidateDigest:z.string(),deliveryId:z.string(),userMessageRef:ref,recordedAt:z.string(),observed:observedApproval.optional()}).strict().optional(),
+  humanDecision:humanDecisionSchema.optional(),
   haesRequired:z.literal(true).optional(),
   worktrees:z.array(managedWorktreeSchema).max(100).optional(),
   plan:z.array(workUnitSchema).max(100).optional(),
@@ -57,6 +69,12 @@ export const databaseSchema=z.object({tasks:z.record(z.string(),taskSchema),rese
     if(key!==t.id || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/.test(key))ctx.addIssue({code:'custom',message:'invalid task key'});
     if(t.approval && (!t.contract || digest(t.contract)!==t.approval.hash))ctx.addIssue({code:'custom',message:'approved contract integrity mismatch'});
     if(t.approval && t.haesRequired && (!t.contract?.haes || !t.approval.observed))ctx.addIssue({code:'custom',message:'missing observed HAES approval'});
+    if(t.approval && 'kind' in t.approval && (t.approval.contractVersion!==t.contract?.version ||
+      t.approval.observed.threadId!==t.evaluator?.sessionId))ctx.addIssue({code:'custom',message:'invalid natural scope evidence'});
+    if(t.humanDecision && 'kind' in t.humanDecision && (t.humanDecision.observed.threadId!==t.evaluator?.sessionId ||
+      !t.deliveries.some(d=>d.id===t.humanDecision!.deliveryId && d.candidateDigest===t.humanDecision!.candidateDigest))) {
+      ctx.addIssue({code:'custom',message:'invalid natural delivery evidence'});
+    }
     if(t.worktrees?.some(w=>w.taskId!==t.id || w.contractHash!==t.approval?.hash || w.contractVersion!==t.contract?.version)
       || new Set(t.worktrees?.map(w=>w.id)).size!==(t.worktrees?.length??0))ctx.addIssue({code:'custom',message:'invalid managed worktree ledger'});
     if(!['DRAFT','CLARIFYING','AWAITING_SCOPE_APPROVAL'].includes(t.state) && !t.approval)ctx.addIssue({code:'custom',message:'missing approval'});
@@ -76,11 +94,12 @@ const attestations=new Map<string, {event:string,source:'controlled_runner'|'cal
   ['bind_reservation',{event:'spawn',source:'caller_report'}],['reconcile_reservation',{event:'recovery',source:'caller_report'}],
   ['record_delivery',{event:'validation',source:'caller_report'}],['record_review',{event:'review',source:'caller_report'}],
   ['candidate_invalidated',{event:'failure',source:'controlled_runner'}],['record_human_decision',{event:'human_acceptance',source:'controlled_runner'}],
+  ['record_natural_human_decision',{event:'human_acceptance',source:'controlled_runner'}],
 ]);
 const legacyActive=(db:DB)=>Object.values(db.tasks).flatMap(t=>
   [...(t.execution && !t.executionReleased?[t.execution]:[]),...t.specialists].filter(e=>!db.reservations?.some(r=>r.taskId===t.id && r.agentId===e.agentId)));
 type ObserveUser = (home:string, reference:string, phrase:string)=>Promise<z.infer<typeof observedApproval> | undefined>;
-type RouterOptions = {requireHaes?:boolean, codexHome?:string, observeUser?:ObserveUser, worktreeRoot?:string,
+type RouterOptions = {requireHaes?:boolean, codexHome?:string, previousDataDir?:string, observeUser?:ObserveUser, worktreeRoot?:string,
   observeWorktreeOwner?:typeof observeWorktreeActivity, observeOpenFiles?:typeof checkOsOpenFiles,
   verifyAdoptionEvidence?:VerifyAdoptionEvidence};
 const osProbe = fileURLToPath(new URL('../scripts/worktree-open-files.py',import.meta.url));
@@ -102,6 +121,32 @@ function requireAdoptionBaseline(home:string|undefined, digest:string) {
 function humanPhrase(t:Task,decision:'accepted'|'rejected') {
   return `${decision==='accepted'?'ACCEPT':'REJECT'} DELIVERY ${t.id} v${t.contract!.version} ${t.deliveries.at(-1)!.candidateDigest}`;
 }
+function evaluatorThread(t:Task) {
+  const evaluator=t.evaluator;
+  if(!evaluator || !nativeThreadId.test(evaluator.sessionId) ||
+    (evaluator.nativeAgentRef && evaluator.nativeAgentRef!==evaluator.sessionId)) throw new RouterError('NATIVE_EVALUATOR_REQUIRED');
+  return evaluator.sessionId;
+}
+function latestEvent(t:Task, ...actions:string[]) {
+  const match=[...t.events].reverse().find(event=>actions.includes(event.action));
+  return match ? Date.parse(match.at) : 0;
+}
+function earlierScope(db:DB,t:Task,message:NativeMessageRef) {
+  let after=0;
+  let previous=t.previousTaskId;
+  const seen=new Set([t.id]);
+  while(previous) {
+    if(seen.has(previous))throw new RouterError('INVALID_SCOPE_LINEAGE');
+    seen.add(previous);
+    const prior=getTask(db,previous);
+    const used=prior.approval?.observed;
+    if(used?.threadId===message.threadId && ((used.source===message.source && used.messageId===message.messageId) ||
+      (used.source!==message.source && used.turnId===message.turnId))) throw new RouterError('USER_AUTHORIZATION_NOT_OBSERVED');
+    after=Math.max(after,prior.approval ? Date.parse(prior.approval.recordedAt) : latestEvent(prior,'create_task','submit_contract'));
+    previous=prior.previousTaskId;
+  }
+  return after;
+}
 function documentationProblems(delivery:DocumentationGate|undefined,review:DocumentationGate|undefined):string[] {
   if(!delivery)return ['The Lead must record the documentation gate for this candidate.'];
   if(delivery.outcome==='BLOCKED')return ['The Lead reported a documentation blocker.'];
@@ -116,7 +161,7 @@ function documentationProblems(delivery:DocumentationGate|undefined,review:Docum
 export class RouterEngine {
   readonly store:JsonStore<DB>;
   constructor(dataDir:string, readonly catalog:Catalog, readonly decisionConfig:DecisionConfig, readonly transport:typeof fetch=fetch, private readonly options:RouterOptions={}) {
-    this.store=new JsonStore(dataDir,v=>databaseSchema.parse(v),()=>({tasks:{}}));
+    this.store=new JsonStore(dataDir,v=>databaseSchema.parse(v),()=>({tasks:{}}),options.previousDataDir);
   }
   private async verifyAdoptionBaseline(digest:string, pinned?:AdoptionBaseline):Promise<AdoptionBaseline> {
     const home=this.options.codexHome;
@@ -153,17 +198,57 @@ export class RouterEngine {
       requireState(t,'IMPLEMENTING','TECHNICAL_REVIEW','TECHNICALLY_ACCEPTED','AWAITING_HUMAN_REVIEW');
       return {ok:true,revision:current.revision,taskId:t.id,candidate:candidateFor(approved(t)).identity,limitations};
     }
+    if(name==='inspect_scope_authorization' || name==='inspect_human_decision') {
+      const current=await this.store.read();
+      const t=getTask(current.data,a.taskId);
+      const home=this.options.codexHome;
+      if(!home || !t.contract?.haes)throw new RouterError('HAES_SCOPE_REQUIRED');
+      const scope=name==='inspect_scope_authorization';
+      requireState(t,scope?'AWAITING_SCOPE_APPROVAL':'AWAITING_HUMAN_REVIEW');
+      const userMessageRef=await inspectNativeAuthorization(home,evaluatorThread(t));
+      const contractHash=digest(t.contract);
+      const last=t.deliveries.at(-1);
+      return {ok:true,revision:current.revision,taskId:t.id,userMessageRef:userMessageRef??null,contractHash,
+        contractVersion:t.contract.version,...(scope ? {scopeProposal:scopeProposal(t.id,t.contract,contractHash)} :
+          {deliveryId:last!.id,candidateDigest:last!.candidateDigest,invitation:deliveryInvitation(t.id,t.contract,last!.id,last!.candidateDigest)})};
+    }
     // Live calls happen outside the persistence lock. Commit only against the exact snapshot revision.
     let classification:any;
     let reservationId:string|undefined;
     let expected=a.expectedRevision as number|undefined;
     let observed:z.infer<typeof observedApproval>|undefined;
+    let natural:Awaited<ReturnType<typeof observeNaturalAuthorization>>;
     let candidate:CandidateIdentity|undefined;
     let candidateDrift=false;
-    if(['approve_scope','record_delivery','record_review','request_human_review','record_human_decision'].includes(name)) {
+    const scopeAction=name==='approve_scope' || name==='authorize_scope';
+    const naturalDecision=name==='record_natural_human_decision';
+    if(scopeAction || naturalDecision || ['record_delivery','record_review','request_human_review','record_human_decision'].includes(name)) {
       const current=await this.store.read();
       const t=getTask(current.data,a.taskId);
       if(expected!==undefined && expected!==current.revision)throw new RouterError('STALE_REVISION');
+      if(name==='authorize_scope' || naturalDecision) {
+        const home=this.options.codexHome;
+        const c=t.contract;
+        if(!home || !c?.haes)throw new RouterError('HAES_SCOPE_REQUIRED');
+        const thread=evaluatorThread(t);
+        if(name==='authorize_scope') {
+          requireState(t,'AWAITING_SCOPE_APPROVAL');
+          if(a.contractHash!==digest(c) || a.contractVersion!==c.version)throw new RouterError('SCOPE_VERSION_MISMATCH');
+          if(c.assumptions.some(item=>!item.resolved && item.significant!==false))throw new RouterError('UNRESOLVED_SCOPE');
+          const after=earlierScope(current.data,t,a.userMessageRef);
+          const challenge=a.kind==='request' ? {kind:'request' as const,contract:c,after} :
+            {kind:'confirmation' as const,proposal:scopeProposal(t.id,c,a.contractHash),after:Math.max(after,latestEvent(t,'create_task','submit_contract'))};
+          natural=await observeNaturalAuthorization(home,thread,a.userMessageRef,challenge);
+        } else {
+          requireState(t,'AWAITING_HUMAN_REVIEW');
+          const last=t.deliveries.at(-1)!;
+          if(last.id!==a.deliveryId || last.candidateDigest!==a.candidateDigest)throw new RouterError('STALE_REVIEW');
+          natural=await observeNaturalAuthorization(home,thread,a.userMessageRef,{kind:'decision',decision:a.decision,
+            invitation:deliveryInvitation(t.id,c,last.id,last.candidateDigest),after:latestEvent(t,'request_human_review')});
+        }
+        if(!natural)throw new RouterError('USER_AUTHORIZATION_NOT_OBSERVED');
+        observed=natural.observed;
+      }
       if(t.contract?.haes || (name==='record_human_decision' && this.options.codexHome)) {
         if(name==='approve_scope' || name==='record_human_decision') {
           if(name==='approve_scope') {
@@ -176,7 +261,7 @@ export class RouterEngine {
           if(this.options.codexHome) observed=await (this.options.observeUser ?? observeApproval)(this.options.codexHome,a.userMessageRef,a.approvalPhrase);
           if((t.haesRequired || this.options.codexHome) && !observed)throw new RouterError('USER_APPROVAL_NOT_OBSERVED');
         }
-        if(t.contract?.haes && name==='approve_scope') {
+        if(t.contract?.haes && scopeAction) {
           const home=this.options.codexHome;
           const baselineDigest=t.contract.haes.adoptionBaselineDigest;
           let receipt:AdoptionBaseline|undefined;
@@ -205,7 +290,7 @@ export class RouterEngine {
           candidate=identity;
           if(candidate.candidateDigest!==a.delivery.candidateDigest)throw new RouterError('CANDIDATE_DIGEST_MISMATCH');
         }
-        if(t.contract?.haes && !['approve_scope','record_delivery'].includes(name)) {
+        if(t.contract?.haes && !scopeAction && name!=='record_delivery') {
           requireState(t,name==='record_review'?'TECHNICAL_REVIEW':name==='request_human_review'?'TECHNICALLY_ACCEPTED':'AWAITING_HUMAN_REVIEW');
           const last=t.deliveries.at(-1)?.candidate;
           if(!last)throw new RouterError('CANDIDATE_UNVERIFIED');
@@ -243,7 +328,7 @@ export class RouterEngine {
         if(db.tasks[a.taskId])throw new RouterError('TASK_EXISTS');
         if(Object.keys(db.tasks).length>=500)throw new RouterError('TASK_LIMIT');
         const contract=a.contract?contractSchema.parse(a.contract):undefined;
-        if(a.previousTaskId) {const prior=getTask(db,a.previousTaskId);if(!prior.contract || !contract || contract.version<=prior.contract.version)throw new RouterError('NEW_VERSION_REQUIRED');if(!['HUMAN_ACCEPTED','HUMAN_REJECTED'].includes(prior.state)){prior.state=prior.approval?'BLOCKED':'CLARIFYING';prior.blockers=[`Superseded by task ${a.taskId}; implementation paused pending new scope approval.`];}event(prior,'superseded');}
+        if(a.previousTaskId) {const prior=getTask(db,a.previousTaskId);if(!prior.contract || !contract || contract.version<=prior.contract.version)throw new RouterError('NEW_VERSION_REQUIRED');if(!['TECHNICALLY_ACCEPTED','HUMAN_ACCEPTED','HUMAN_REJECTED'].includes(prior.state)){prior.state=prior.approval?'BLOCKED':'CLARIFYING';prior.blockers=[`Superseded by task ${a.taskId}; implementation paused pending new scope approval.`];}event(prior,'superseded');}
         const t:Task={id:a.taskId,...(a.previousTaskId?{previousTaskId:a.previousTaskId}:{}),...(this.options.requireHaes?{haesRequired:true}:{}),state:'DRAFT',...(contract?{contract}:{}),executionReleased:false,specialists:[],deliveries:[],reviews:[],failures:0,failureLimit:a.failureLimit??3,blockers:[],events:[]};
         if(contract)this.setDraft(t,contract); db.tasks[t.id]=t;event(t,name);result=this.view(t);return db;
       }
@@ -281,6 +366,12 @@ export class RouterEngine {
           const hash=digest(t.contract);const phrase=`APPROVE SCOPE ${t.id} v${t.contract.version} ${hash}`;
           if(a.contractHash!==hash || a.approvalPhrase!==phrase)throw new RouterError('EXACT_APPROVAL_REQUIRED');
           t.approval={hash,phrase,userMessageRef:a.userMessageRef,recordedAt:new Date().toISOString(),...(observed?{observed}:{})};t.state='APPROVED_FOR_IMPLEMENTATION';break;
+        }
+        case 'authorize_scope': {
+          requireState(t,'AWAITING_SCOPE_APPROVAL');
+          t.approval={kind:a.kind,hash:a.contractHash,contractVersion:a.contractVersion,recordedAt:new Date().toISOString(),
+            observed:natural!.observed,...(natural!.predecessor ? {proposal:natural!.predecessor} : {})};
+          t.state='APPROVED_FOR_IMPLEMENTATION';break;
         }
         case 'classify_task': {
           const c=approved(t);
@@ -424,6 +515,12 @@ export class RouterEngine {
           const last=t.deliveries.at(-1)!;
           if(a.approvalPhrase!==humanPhrase(t,a.decision) || a.candidateDigest!==last.candidateDigest)throw new RouterError('EXACT_HUMAN_DECISION_REQUIRED');
           t.humanDecision={decision:a.decision,deliveryId:last.id,candidateDigest:last.candidateDigest,userMessageRef:a.userMessageRef,recordedAt:new Date().toISOString(),...(observed?{observed}:{})};
+          t.state=a.decision==='accepted'?'HUMAN_ACCEPTED':'HUMAN_REJECTED';break;
+        }
+        case 'record_natural_human_decision': {
+          approved(t);requireState(t,'AWAITING_HUMAN_REVIEW');
+          t.humanDecision={kind:'natural',decision:a.decision,deliveryId:a.deliveryId,candidateDigest:a.candidateDigest,
+            recordedAt:new Date().toISOString(),observed:natural!.observed,invitation:natural!.predecessor!};
           t.state=a.decision==='accepted'?'HUMAN_ACCEPTED':'HUMAN_REJECTED';break;
         }
         case 'submit_plan': {

@@ -2,6 +2,8 @@
 
 Status — accepted
 
+[User authorization and workflow transitions](autonomy-by-default.md) supersedes the original default to ask about adoption and feature approval before ordinary work. This decision remains the source for repository operations, verified adoption receipts and maintenance.
+
 ## Context
 
 Global HAES installation serves fresh Codex sessions while existing repositories have their own instructions and conventions. Adopting versioned project artifacts requires repository authorization. The original feature must still get separate user approval. The router's clean Git base check would otherwise reject the files just created by authorized adoption.

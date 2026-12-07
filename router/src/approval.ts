@@ -4,28 +4,15 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { observeDesktopApproval } from './desktop-approval.js';
 
-const nativeRef = /^native:([0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/;
+export const nativeThreadId = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
-export type ApprovalObservation = {
-  source: 'local_transcript' | 'desktop_thread_history';
-  threadId: string;
-  itemLine?: number;
-  messageId?: string;
-  turnId?: string;
-};
-
-/** Observes a user-role event in local Codex evidence. The host filesystem is trusted. */
-export async function observeApproval(home: string, reference: string, phrase: string): Promise<ApprovalObservation | undefined> {
-  const threadId = nativeRef.exec(reference)?.[1];
-  if (!threadId) return;
-  const desktop=observeDesktopApproval(home,threadId,phrase);
-  if(desktop)return {source:desktop.source,threadId:desktop.threadId,turnId:desktop.turnId,messageId:desktop.userMessageRef};
+export async function openNativeRollout(home: string, threadId: string, limit: number) {
+  if (!nativeThreadId.test(threadId)) return;
   const timestamp = Number.parseInt(threadId.replaceAll('-', '').slice(0, 12), 16);
-  const root = join(home, 'sessions');
   const paths: string[] = [];
   for (const offset of [-1, 0, 1]) {
     const date = new Date(timestamp + offset * 86400000).toISOString().slice(0, 10).split('-');
-    const folder = join(root, ...date);
+    const folder = join(home, 'sessions', ...date);
     const files = await readdir(folder, {withFileTypes:true}).catch(error => {
       if (error.code === 'ENOENT') return [];
       throw error;
@@ -37,8 +24,26 @@ export async function observeApproval(home: string, reference: string, phrase: s
   if (paths.length !== 1) return;
   const file = paths[0]!;
   const stat = await lstat(file);
-  if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 512 * 1024 * 1024) return;
-  const stream = createReadStream(file, {encoding:'utf8',end: Math.max(0, stat.size - 1)});
+  if (!stat.isFile() || stat.isSymbolicLink() || !stat.size || stat.size > limit) return;
+  return createReadStream(file, {encoding:'utf8',end:stat.size - 1});
+}
+
+export type ApprovalObservation = {
+  source: 'local_transcript' | 'desktop_thread_history';
+  threadId: string;
+  itemLine?: number;
+  messageId?: string;
+  turnId?: string;
+};
+
+/** Observes a user-role event in local Codex evidence. The host filesystem is trusted. */
+export async function observeApproval(home: string, reference: string, phrase: string): Promise<ApprovalObservation | undefined> {
+  const threadId = reference.startsWith('native:') ? reference.slice(7) : '';
+  if (!nativeThreadId.test(threadId)) return;
+  const desktop=observeDesktopApproval(home,threadId,phrase);
+  if(desktop)return {source:desktop.source,threadId:desktop.threadId,turnId:desktop.turnId,messageId:desktop.userMessageRef};
+  const stream = await openNativeRollout(home,threadId,512 * 1024 * 1024);
+  if (!stream) return;
   const lines = createInterface({input:stream,crlfDelay:Infinity});
   let itemLine = 0;
   let observedTurn: string | undefined;

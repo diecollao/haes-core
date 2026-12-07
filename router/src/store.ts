@@ -1,7 +1,7 @@
 import { constants } from 'node:fs';
 import * as fs from 'node:fs/promises';
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
-import { resolve, join } from 'node:path';
+import { resolve, join, relative, dirname, basename } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { isDeepStrictEqual } from 'node:util';
 
@@ -24,8 +24,9 @@ export class JsonStore<T> {
   private readonly directory: string;
 
   constructor(dataDir: string, private readonly validate: (value: unknown) => T,
-    private readonly initial: () => T) {
+    private readonly initial: () => T, private readonly previousDirectory?: string) {
     this.directory = resolve(dataDir);
+    if (previousDirectory && !relative(this.directory, previousDirectory)) throw new Error('Distinct state directories required');
   }
 
   async read(): Promise<Snapshot<T>> {
@@ -83,10 +84,30 @@ export class JsonStore<T> {
     try { raw = await this.boundedRead(join(this.directory, 'state.json')); }
     catch (error) {
       if (code(error) !== 'ENOENT') throw error;
-      const snapshot = { revision: 0, data: this.validate(this.initial()) };
+      const snapshot = await this.previousSnapshot() ?? { revision: 0, data: this.validate(this.initial()) };
       await this.save(snapshot);
       return snapshot;
     }
+    return this.decode(raw);
+  }
+
+  /** Seed once under the new ledger's lock. The older store publishes immutable snapshots by rename. */
+  private async previousSnapshot(): Promise<Snapshot<T> | undefined> {
+    if (!this.previousDirectory) return;
+    try {
+      const directory = await fs.lstat(this.previousDirectory);
+      const physicalParent = await fs.realpath(dirname(this.previousDirectory));
+      if (!directory.isDirectory() || directory.isSymbolicLink() ||
+          relative(join(physicalParent,basename(this.previousDirectory)), await fs.realpath(this.previousDirectory))) {
+        throw new Error('Unsafe previous store directory');
+      }
+      return this.decode(await this.boundedRead(join(this.previousDirectory, 'state.json')));
+    } catch (error) {
+      if (code(error) !== 'ENOENT') throw error;
+    }
+  }
+
+  private decode(raw: string): Snapshot<T> {
     try {
       const value: unknown = JSON.parse(raw);
       if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error();

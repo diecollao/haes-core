@@ -248,7 +248,7 @@ class PackageAdoptionTest(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             verified = run_installer("verify", home)
             self.assertEqual(verified.returncode, 0, verified.stderr)
-            state = home / "task-router" / "data-haes" / "state.json"
+            state = home / "task-router" / "data-haes-v2" / "state.json"
             self.assertFalse(state.exists())
             for _ in range(2):
                 replies = run_mcp(home)
@@ -261,6 +261,8 @@ class PackageAdoptionTest(unittest.TestCase):
             self.assertEqual(settings["model_reasoning_effort"], "xhigh")
             self.assertEqual(settings["agents"]["max_concurrent_threads_per_session"], 6)
             router_env = settings["mcp_servers"]["task-router"]["env"]
+            self.assertEqual(Path(router_env["TASK_ROUTER_PREVIOUS_DATA_DIR"]).resolve(),
+                             (home / "task-router" / "data-haes").resolve())
             self.assertEqual(router_env["TASK_ROUTER_LIVE_ENABLED"], "0")
             self.assertEqual(router_env["TASK_ROUTER_BILLING_APPROVED"], "0")
             self.assertNotIn("TASK_ROUTER_API_KEY", router_env)
@@ -289,7 +291,12 @@ class PackageAdoptionTest(unittest.TestCase):
             identical_role.write_bytes((PACKAGE / "payload/codex/agents/explorer.toml").read_bytes())
             ledger = home / "task-router" / "data-haes" / "state.json"
             ledger.parent.mkdir(parents=True)
-            ledger.write_text('{"revision":9,"data":{"tasks":{}}}')
+            snapshot = {"revision": 9, "data": {"tasks": {}}}
+            encoded = json.dumps(snapshot, separators=(",", ":")).encode("utf-8")
+            prior_ledger = json.dumps({"format": 1, **snapshot,
+                                       "digest": hashlib.sha256(encoded).hexdigest()},
+                                      separators=(",", ":")).encode("utf-8")
+            ledger.write_bytes(prior_ledger)
             self.assertEqual(run_installer("install", home).returncode, 0)
             installed = (home / "AGENTS.md").read_text()
             self.assertIn("Keep this paragraph.", installed)
@@ -299,14 +306,21 @@ class PackageAdoptionTest(unittest.TestCase):
             self.assertEqual(settings["profiles"]["local"]["model_reasoning_effort"], "high")
             self.assertEqual((home / "AGENTS.md").read_text(), installed)
             self.assertEqual(Path(settings["mcp_servers"]["task-router"]["env"]["TASK_ROUTER_DATA_DIR"]).resolve(),
-                             (home / "task-router" / "data-haes").resolve())
+                             (home / "task-router" / "data-haes-v2").resolve())
+            previous_state = Path(settings["mcp_servers"]["task-router"]["env"]["TASK_ROUTER_PREVIOUS_DATA_DIR"])
+            self.assertEqual(previous_state.resolve(), ledger.parent.resolve())
+            replies = {item.get("id"): item for item in run_mcp(home) if "id" in item}
+            self.assertEqual(replies[2]["result"]["structuredContent"]["revision"], 9)
+            seeded = home / "task-router" / "data-haes-v2" / "state.json"
+            self.assertEqual(json.loads(seeded.read_text())["revision"], 9)
+            self.assertEqual(ledger.read_bytes(), prior_ledger)
             self.assertEqual(run_installer("verify", home).returncode, 0)
             result = run_installer("rollback", home)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual((home / "AGENTS.md").read_text(), "# Developer rules\n\nKeep this paragraph.\n")
             self.assertEqual((home / "config.toml").read_text(),
                              'model = "developer-selected-model"\n\n[profiles.local]\nmodel_reasoning_effort = "high"\n')
-            self.assertEqual(ledger.read_text(), '{"revision":9,"data":{"tasks":{}}}')
+            self.assertEqual(ledger.read_bytes(), prior_ledger)
             self.assertEqual(identical_role.read_bytes(),
                              (PACKAGE / "payload/codex/agents/explorer.toml").read_bytes())
 

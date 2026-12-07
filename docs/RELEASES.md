@@ -8,6 +8,15 @@ HAES Core uses semantic versioning. `VERSION` identifies the source and package 
 
 For an upgrade, use the new release's installer against the intended Codex home. Use `doctor` and `verify` to identify drift before switching releases. Rollback restores the prior integration from its local backup and retains router and developer state. See [installation](INSTALL.md) and [update compatibility](UPGRADE.md).
 
+## 1.3.0
+
+- Uses the user's actual implementation request as authorization provenance for a versioned contract. Router exact-phrase scope approval is no longer the normal user workflow; short confirmation remains available for genuine ambiguity. Same-scope technical transitions and rework proceed without another user turn.
+- Removes repository-adoption prompts from ordinary work. Global HAES applies in unadopted repositories; explicit initialization and maintenance remain opt-in.
+- Makes technical acceptance the HAES delivery result. A separate human decision remains available when the user provides it, but is not required to deliver work already authorized by the request.
+- Keeps independent candidate review, documentation checks, required specialist review, native Codex permission gates and restrictions on consequential external actions.
+- Migrates the active router ledger to `task-router/data-haes-v2` using a consistent validated snapshot of the legacy state on first startup. The old namespace remains intact for the prior release. Rollback points to the old namespace and retains v2-only records without automatically merging them; finish active sessions and restart Codex during update. [Upgrade details](UPGRADE.md)
+- Includes a scoped policy decision and evidence audit. Source and deterministic checks establish the former exact-phrase contract and separate human-review gates. Metadata-only native traces cannot reveal combined-reply, Markdown or repository-readiness prompt content, so the release makes no claim about those user-visible loops. Fixture results are limited to exercised cases; no general prevalence or model-quality claim is made. [Decision and evidence](decisions/autonomy-by-default.md)
+
 ## 1.2.3
 
 - Adds public architecture and workflow documentation, contribution guidance and a private vulnerability reporting policy.

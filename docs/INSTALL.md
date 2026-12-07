@@ -19,6 +19,8 @@ The installer verifies the package manifest, copies the runtime into `CODEX_HOME
 
 The installation state records the semantic version, package manifest SHA-256, and hashes of the managed files. Personal configuration and runtime state remain under Codex home, outside the source repository. The package has no credentials, personal conversations, or machine paths. Auth, selected models, profiles, unrelated MCPs/hooks, remote memory and paid routing remain under the developer's control.
 
+Version 1.3.0 installs the new `task-router/data-haes-v2` ledger namespace and, on first startup, seeds it from a consistent validated snapshot of the legacy `task-router/data-haes` state. Existing records remain intact for the prior version. Finish active HAES tasks and restart Codex after updating so an old session does not continue against the former router. Run `verify` and confirm the new router starts successfully before resuming work. Rollback points to the old namespace; v2-only records remain available for a later re-upgrade and are not automatically merged into the old ledger. See the [upgrade and rollback protocol](UPGRADE.md).
+
 Global instructions activate proportionally in projects without repository-level HAES. New-project knowledge bootstrap begins with a read-only plan; applying it needs project-owner confirmation and an approved `docs/INDEX.md` scope. No installation scan injects shared files into arbitrary repositories. [Optional repository adoption](ADOPTION.md)
 
 ## Knowledge bootstrap
