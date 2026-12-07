@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import { mkdtemp, mkdir, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, isAbsolute, join } from 'node:path';
 import { RouterEngine } from '../dist/engine.js';
 import { captureCandidate } from '../dist/candidate.js';
 import { readAdoptionBaseline } from '../dist/adoption-baseline.js';
@@ -197,6 +197,63 @@ test('explicit index approval covers an index created during adoption',async t=>
   evidence.add(approval.approvalPhrase);
   evidence.add(phrase);
   assert.equal((await call(engine,'approve_scope',approval)).state,'APPROVED_FOR_IMPLEMENTATION');
+});
+
+test('Windows host receipt read accepts the generated fixture', { skip:process.platform!=='win32' },async t=>{
+  const {baseline,worktree}=await setup(t,seedBaseline());
+  const home=dirname(worktree);
+  const {digest}=baseline;
+  const steps=[];
+  const body=createHash('sha256');
+  const statDetails=stat=>({
+    directory:stat.isDirectory(), file:stat.isFile(), link:stat.isSymbolicLink(),
+    device:String(stat.dev), inode:String(stat.ino), size:String(stat.size),
+  });
+  const summarizePath=value=>({
+    absolute:isAbsolute(value), length:value.length, driveRooted:/^[a-z]:[/\\]/i.test(value),
+    unc:value.startsWith('\\\\'), devicePath:value.startsWith('\\\\?\\'),
+  });
+  const summaries={
+    lstatSync:{input:([target,options])=>({path:summarizePath(target),bigint:options?.bigint===true}),output:statDetails},
+    openSync:{input:([target,flags])=>({path:summarizePath(target),flags}),output:()=>({opened:true})},
+    fstatSync:{input:([,options])=>({bigint:options?.bigint===true}),output:statDetails},
+    readSync:{input:()=>({}),output:(count,[,buffer,offset])=>{
+      body.update(buffer.subarray(offset,offset+count));
+      return {bytes:count};
+    }},
+    closeSync:{input:()=>({}),output:()=>({closed:true})},
+  };
+  const mocks=Object.entries(summaries).map(([name,summary])=>{
+    const original=fs[name];
+    return t.mock.method(fs,name,(...args)=>{
+      const step={operation:name,...summary.input(args)};
+      steps.push(step);
+      try {
+        const result=original(...args);
+        Object.assign(step,summary.output(result,args));
+        return result;
+      } catch(error) {
+        step.code=/^[A-Z][A-Z0-9_]+$/.test(error.code ?? '') ? error.code : 'UNKNOWN';
+        throw error;
+      }
+    });
+  });
+  syncBuiltinESMExports();
+  let receipt;
+  try {
+    receipt=readAdoptionBaseline(home,digest);
+  } finally {
+    for(const mock of mocks)mock.mock.restore();
+    syncBuiltinESMExports();
+  }
+  const expected=JSON.parse(baseline.contents);
+  assert.ok(receipt,JSON.stringify({
+    node:process.versions.node,libuv:process.versions.uv,home:summarizePath(home),
+    expectedWorktree:summarizePath(expected.worktree),baseRevisionLength:expected.baseRevision.length,
+    expectedEntries:expected.entries.length,digestLength:digest.length,
+    flags:{readOnly:fs.constants.O_RDONLY,noFollow:fs.constants.O_NOFOLLOW,nonBlock:fs.constants.O_NONBLOCK},
+    bodyMatches:body.digest('hex')===digest,steps,
+  }));
 });
 
 test('Windows receipt validation compares the device serial width shared by path and handle stats', {
