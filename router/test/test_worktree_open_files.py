@@ -10,9 +10,19 @@ import time
 import unittest
 
 SCRIPT = Path(__file__).parents[1] / "scripts" / "worktree-open-files.py"
-spec = importlib.util.spec_from_file_location("worktree_open_files", SCRIPT)
-checker = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(checker)
+if os.name == "nt":
+    spec = importlib.util.spec_from_file_location("worktree_open_files", SCRIPT)
+    checker = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(checker)
+
+
+@unittest.skipIf(os.name == "nt", "The unsupported-platform fallback is for POSIX")
+class UnsupportedPlatformTests(unittest.TestCase):
+    def test_probe_reports_unknown_without_claiming_removal_safety(self):
+        with tempfile.TemporaryDirectory(prefix="haes-wt-posix-") as tmp:
+            process = subprocess.run([sys.executable, str(SCRIPT), tmp], capture_output=True, text=True)
+            self.assertEqual(process.returncode, 2)
+            self.assertEqual(json.loads(process.stdout), {"status": "UNKNOWN", "reason": "windows_only"})
 
 
 @unittest.skipUnless(os.name == "nt", "Windows CreateFileW semantics required")
