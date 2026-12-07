@@ -114,6 +114,7 @@ function inventory(root: string, baseRevision: string): Omit<CandidateSnapshot, 
   });
   const changedFiles = [...new Set([
     ...git(root, ['diff', '--no-ext-diff', '--no-renames', '--name-only', '-z', baseRevision, '--']).split('\0'),
+    ...git(root, ['diff', '--cached', '--no-ext-diff', '--no-renames', '--name-only', '-z', baseRevision, '--']).split('\0'),
     ...git(root, ['ls-files', '--others', '--exclude-standard', '-z']).split('\0'),
   ].filter(Boolean).map(safePath))].sort();
   return { worktree: root, baseRevision, headRevision, manifest, changedFiles };

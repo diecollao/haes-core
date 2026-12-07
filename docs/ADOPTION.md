@@ -2,13 +2,55 @@
 
 ## Global Codex installation
 
-The installer adds HAES instructions and native role definitions to the selected Codex home. New and existing projects then receive the global routing policy without repository edits. Project instructions remain applicable and take precedence for project-specific conventions. Installation does not scan or rewrite projects.
+The installer adds HAES instructions and native roles to the selected Codex home. Fresh sessions receive the global workflow. Project instructions remain applicable and supply project-specific conventions. Installation does not scan or rewrite projects.
 
-For an existing repository without HAES, open it normally. The primary reads the applicable local instructions and existing knowledge index (or equivalent) before engineering work. HAES does not inject `AGENTS.md`, hooks, skills or other shared configuration into that repository. Documentation changes are limited to the approved task scope and existing sources of truth.
+## Repository readiness
 
-## Knowledge bootstrap for a new owned repository
+Open a repository normally. The Principal reads the local instructions and knowledge index or equivalent, then checks repository readiness. A read-only question or mechanical correction does not prompt for adoption. On the first material request in an uninitialized repository, the Principal retains the request while presenting three choices.
 
-For a material task in a genuinely new repository, begin with the read-only inventory. Resolve the installed router directory from `CODEX_HOME/haes-core/installation.json` (`runtimeRoot`):
+| Choice | Effect |
+|---|---|
+| `INIT` | Authorize repository adoption against a reviewed inventory. |
+| `GLOBAL_ONLY` | Continue with global HAES for this native thread. A new thread can offer adoption again. |
+| `OPT_OUT` | Suppress future adoption prompts for this Git repository until explicitly enabled. Global HAES remains available. |
+
+The Principal resumes the original request after the choice and requests the router's separate feature scope approval. A native reply that authorizes adoption or maintenance must match the exact phrase returned by the CLI. The tool checks that reply in existing local Codex history. The shell flag `--approved` is for a developer running the command outside a native session.
+
+Resolve `RUNTIME_ROOT` from `runtimeRoot` in `haes-core/installation.json` under the effective Codex home. Run the registered release's command from anywhere inside the Git checkout. The optional `--codex-home` flag selects a different installed home.
+
+```text
+node RUNTIME_ROOT/scripts/haes-repository.mjs status --root .
+node RUNTIME_ROOT/scripts/haes-repository.mjs plan --root .
+node RUNTIME_ROOT/scripts/haes-repository.mjs init --root . --approved --plan-fingerprint PLAN_FINGERPRINT
+node RUNTIME_ROOT/scripts/haes-repository.mjs doctor --root .
+```
+
+| Status | Meaning and action |
+|---|---|
+| `NOT_INITIALIZED` | No recognized project installation. Run `plan` to inspect existing evidence and the exact proposed paths. |
+| `PARTIALLY_INITIALIZED` | At least one managed artifact is missing or a transaction was interrupted. Use `doctor`, then explicitly authorize `repair` when the evidence supports recovery. |
+| `INITIALIZED` | Manifest and managed artifacts agree with an available global release. |
+| `UPDATE_AVAILABLE` | A verified older project version is installed. Authorize `update` to replace unchanged managed assets with the registered release's assets. |
+| `INVALID_INSTALLATION` | The release registration, project manifest, managed asset, or managed path cannot be verified. Run `doctor` and resolve reported conflicts before retrying. |
+| `OPTED_OUT` | A persistent preference suppresses adoption prompts. `doctor` still reports the checkout's underlying state. |
+
+The read-only `plan` includes the existing bounded knowledge bootstrap inventory and the observed paths for instructions, skills, roles, configuration, and CI. The operation only writes `.haes/adoption.json`, `.haes/config.json`, `.agents/skills/haes-project-orientation/SKILL.md` and `.codex/agents/haes_project_explorer.toml` by default. Those paths must be eligible for version control. Existing instructions, native configuration and unrelated shared files are preserved. The local skill and role follow the Codex runtime's project discovery and trust rules.
+
+For an absent `docs/INDEX.md`, the owner can separately approve adding that exact path and supply a reviewed bootstrap selection. Use `init --approved --plan-fingerprint PLAN_FINGERPRINT --approve-index --selection REVIEWED.json` in a manual shell. In Codex the phrase is `approvalPhraseWithIndex` and the command uses `--native-approval` instead of manual flags. Select existing, verified documents only. The tool verifies the selection against the current inventory and checks the graph after writing the index. `doctor` also reports existing graph issues. It leaves existing knowledge maps and project-specific conventions intact.
+
+## Maintenance and rollback
+
+Use `repair`, `update`, `rollback`, `opt-out`, or `enable` with `--approved` in a manual shell. For native use, `status` provides the applicable exact `approvalPhrases`, and the operation takes `--native-approval`. Use `global-only` and `reset` in the current native thread to set or clear its deferral. `reset` does not clear persistent opt-out. `enable` clears persistent opt-out and does not initialize the repository.
+
+Preferences and transaction records live under `haes-core/repositories/` in the effective Codex home. Opt-out follows the real Git common directory across linked worktrees. Separate clones have separate choices. A move on the same filesystem preserves the identity where the filesystem supplies a stable file ID. Rollback records are specific to each checkout and retain preimages from up to 12 operations. Rollback applies the latest local transaction in reverse, stops at later edits, and leaves unrelated files intact. An interrupted transaction can be resumed with `repair` or reversed with `rollback`. An existing unsupported manifest, path conflict, or edited managed file requires explicit local resolution.
+
+Updates replace prior assets only when their bytes match a recognized version. The currently registered release verifies its asset catalog using the SHA-256 from installation. A retained previous release can provide a distinct verified catalog. A developer with a fresh home may update an older installation when its asset hashes match a supported catalog. A distinct older catalog must be available and verified before its files can be replaced.
+
+When observed native adoption writes are the only changes on a clean Git base, the command records the exact resulting snapshot and its local authorization as an adoption baseline. The Principal can include its digest in the separate feature scope. The router verifies the receipt, the registered asset catalog, the completed transaction, the native adoption reply and the current Git snapshot. The baseline paths remain part of the candidate and must retain their bytes and Git index state through delivery. A different native thread or a checkout with unrelated edits follows the existing clean integration rule.
+
+## Standalone knowledge bootstrap
+
+The existing commands support an independent task that only authorizes a knowledge index. Start with the read-only inventory.
 
 ```text
 node RUNTIME_ROOT/scripts/haes-bootstrap.mjs plan --root PROJECT
@@ -28,8 +70,4 @@ To apply a reviewed selection, the task must already authorize this exact reposi
 node RUNTIME_ROOT/scripts/haes-bootstrap.mjs apply --root PROJECT --selection reviewed-selection.json --owner-confirmed --approved-scope docs/INDEX.md
 ```
 
-The command refuses implicit scope, stale inventory, unsafe symlinks, and replacement of an existing index. Repeating an identical apply is idempotent. The user-facing approval for a material task is the authorization boundary; the flags are explicit evidence passed to the local tool, not a substitute for that approval.
-
-## Global use without shared configuration
-
-HAES is available through the effective global Codex home in new repositories and existing projects that have not adopted it. Follow local ownership, instructions and conventions. Do not copy HAES payload files into third-party or existing repositories unless their owner explicitly authorizes that repository-level adoption. A repository can adopt HAES Core separately by installing it from its canonical package and reviewing its installation diff.
+The command refuses implicit scope, stale inventory, unsafe symlinks, and replacement of an existing index. Repeating an identical apply is idempotent. The flags record the confirmed ownership and approved path for the local command.

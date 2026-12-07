@@ -18,3 +18,5 @@ Codex owns model execution, threads, agent lifecycle and user authentication. Ta
 The principal handles conversation, product scope, explicit scope approval, quality acceptance and human handoff. The Lead owns technical exploration, dependency graph, worker scope, integration, documentation and delivery evidence. Workers receive bounded read/write scopes and return paths, symbols, checks, uncertainties and contradictions.
 
 Knowledge stays in repository documents and tests. A local deterministic graph reads linked Markdown and opt-in metadata. It is generated on demand, with no remote index.
+
+Repository adoption uses the installed CLI, its release asset catalog and a local transaction journal. The CLI can publish an exact uncommitted adoption baseline after a native approval. The task router may use that baseline for the separate feature contract after verifying its journal, Git identity, observed approval and candidate. See the [adoption decision](decisions/repository-adoption.md).

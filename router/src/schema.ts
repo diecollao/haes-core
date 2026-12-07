@@ -47,7 +47,7 @@ export const contractSchema = z.object({
   assumptions: z.array(z.object({ text: shortText, resolved: z.boolean(), significant: z.boolean().default(true) }).strict()).max(30),
   risk, complexity, domain,
   routingSignals: routingSignals.optional(),
-  haes: z.object({worktree:ref,baseRevision:revision}).strict().optional(),
+  haes: z.object({worktree:ref,baseRevision:revision,adoptionBaselineDigest:hash.optional()}).strict().optional(),
   requiredTests: z.array(id).max(30), requiredReviews: z.array(id).max(10),
   override: binding.optional(),
 }).strict().superRefine((c, ctx) => {

@@ -15,6 +15,8 @@ python -B tools/test_package.py
 
 Use a disposable Codex home and Git fixture. Where the native Codex executable is installed, the adoption probe tests the App Server loader and MCP using an empty home. Hosted CI uses the offline suite and the real local MCP transport. It leaves authenticated model probes to authorized local runs. The platform matrix covers Windows, Linux and macOS. Worktree cleanup retains ambiguous cases when the required platform activity probe is unavailable.
 
+The router tests include the repository CLI lifecycle, synthetic release upgrades, and local native approval evidence. To exercise ordinary requests with authenticated native Codex, prepare an isolated installed `CODEX_HOME` and run `node tests/native-repository-adoption.mjs --run --case=init`. Run each additional case in its own synthetic fixture. The probe never copies credentials or writes global settings.
+
 Before publishing, inspect the staged set and run both an inventory scan and a secret scanner locally. Use Gitleaks with redacted output. Commit only intended source. Scan the committed tree and the final ZIP once more.
 
 ```text

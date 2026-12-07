@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { captureCandidate, assertCandidateUnchanged } from '../dist/candidate.js';
 import { candidateDigest } from '../scripts/candidate-digest-v2.mjs';
 
@@ -174,6 +175,24 @@ test('staged content drift is detected even if working files are restored', t =>
   git('add', 'feature.txt');
   write('feature.txt', 'working file');
   assert.throws(() => assertCandidateUnchanged(snapshot), /CANDIDATE_DRIFT/);
+});
+
+test('a staged edit restored in the worktree remains required in candidate file coverage', t => {
+  const { root, git, write } = fixture(t);
+  write('feature.txt', 'staged payload');
+  git('add', 'feature.txt');
+  write('feature.txt', 'one\n');
+  assert.throws(() => captureCandidate(root, { declaredFiles: [] }), /CANDIDATE_OMITTED_FILES/);
+  const snapshot = captureCandidate(root, { declaredFiles: ['feature.txt'] });
+  assert.deepEqual(snapshot.changedFiles, ['feature.txt']);
+
+  const { worktree, algorithm, candidateDigest: _currentDigest, ...content } = snapshot;
+  const oldContent = { ...content, changedFiles: [] };
+  const oldDigest = createHash('sha256').update(JSON.stringify(oldContent)).digest('hex');
+  const { manifest: _manifest, ...oldIdentity } = oldContent;
+  assert.throws(() => assertCandidateUnchanged({
+    worktree, algorithm, candidateDigest: oldDigest, ...oldIdentity,
+  }), /CANDIDATE_DRIFT/);
 });
 
 test('assume-unchanged and skip-worktree flags cannot conceal omitted changes', t => {

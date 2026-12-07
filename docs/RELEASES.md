@@ -6,6 +6,12 @@ To release a tagged build, update `VERSION` and the relevant documentation, vali
 
 For an upgrade, use the new release's installer against the intended Codex home. Use `doctor` and `verify` to identify drift before switching releases. Rollback restores the prior integration from its local backup and retains router and developer state. See [installation](INSTALL.md) and [update compatibility](UPGRADE.md).
 
+## 1.2.0
+
+- Offers repository initialization, session-only global use, or persistent opt-out before material engineering.
+- Adds verified repository status and doctor checks, versioned adoption assets, repair, update and rollback.
+- Carries an authorized adoption baseline into the separately approved feature scope without creating a Git commit.
+
 ## 1.1.1
 
 - Treats a new externally visible capability as material even when the implementation is small. A separate recorded approval precedes changes or implementation delegation.

@@ -10,7 +10,9 @@ The Principal independently inspects and tests the exact candidate before techni
 
 ## Repository adoption
 
-Read applicable repository instructions and the existing knowledge map, then follow relevant architecture, decisions, contracts, source and tests. A new owned project can receive a proportional index within the first authorized engineering scope. Creation requires local ownership, write authorization and an eligible reviewed plan. Ordinary reads, trivial changes and updates outside scope leave repository files alone. Existing repos retain their local workflows and conventions. An explicit, separately authorized adoption may add a map where it advances the work.
+Read applicable repository instructions and the existing knowledge map. Read-only readiness checks distinguish recognized adoption, missing or conflicting artifacts, updates and explicit opt-out. The Principal offers initialization, session-only global use or persistent opt-out at the start of material work in an uninitialized repository. Adoption needs explicit repository authorization. The Principal retains the original request and obtains separate feature scope approval after the decision. Ordinary reads and mechanical changes do not prompt for adoption.
+
+Adoption preserves repository conventions and uses versioned local roles, skills, validation configuration and a manifest. An absent knowledge index can be generated from reviewed authoritative sources with explicit authorization of its exact path. Repair, update and rollback reconcile only known managed artifacts. See [repository adoption](ADOPTION.md) for the command and file contracts.
 
 ## Durable state and publication
 

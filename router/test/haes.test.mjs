@@ -1,10 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { mkdtemp, mkdir, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { RouterEngine } from '../dist/engine.js';
+import { captureCandidate } from '../dist/candidate.js';
 import { catalog, contract, evaluator, execution, deliver, review } from './fixtures.mjs';
 
 const taskId='task';
@@ -13,7 +15,7 @@ const hasCode=code=>error=>error.code===code;
 const lead=execution({effort:'xhigh',nativeAgentRef:'01a2275a-c000-7000-8000-000000000002'});
 const call=(engine,name,fields={})=>engine.call(name,{taskId,...fields});
 
-async function setup(t) {
+async function setup(t, prepareBaseline, verifyAdoptionEvidence=async()=>true) {
   const home=await mkdtemp(join(tmpdir(),'haes-modern-'));
   t.after(()=>rm(home,{recursive:true,force:true}));
   const worktree=join(home,'repo');
@@ -24,17 +26,47 @@ async function setup(t) {
   await writeFile(feature,'export const result = 3;\n');
   git('add','--all');
   git('-c','user.name=Fixture','-c','user.email=fixture@example.invalid','commit','-qm','fixture');
+  const baseline=await prepareBaseline?.({home,worktree});
   const evidence=new Set();
-  const options={requireHaes:true,codexHome:home,observeUser:async (_home,ref,phrase)=>(
+  const options={requireHaes:true,codexHome:home,...(verifyAdoptionEvidence?{verifyAdoptionEvidence}:{}),observeUser:async (_home,ref,phrase)=>(
     ref===nativeRef && evidence.has(phrase) ? {source:'local_transcript',threadId:ref.slice(7),itemLine:3} : undefined
   )};
   const engine=new RouterEngine(join(home,'router'),catalog,{liveEnabled:false,billingApproved:false},fetch,options);
-  const scope=contract({haes:{worktree,baseRevision:git('rev-parse','HEAD')},requiredReviews:[],
+  const scope=contract({haes:{worktree,baseRevision:git('rev-parse','HEAD'),...(baseline?.digest?{adoptionBaselineDigest:baseline.digest}:{})},requiredReviews:[],
     requiredValidation:[{id:'primary_probe',description:'Compare fixture outcome',by:'primary'}]});
   const created=await call(engine,'create_task',{contract:scope});
   await call(engine,'register_evaluator',{evaluator});
   const approval={contractHash:created.contractHash,approvalPhrase:created.approvalPhrase,userMessageRef:nativeRef};
-  return {engine,evidence,feature,approval,worktree};
+  return {engine,evidence,feature,approval,worktree,git,baseline};
+}
+
+const adoptedPath='.haes/config.json';
+const adoptedBytes='{"schema":"fixture"}\n';
+const adoptionPhrase='APPROVE HAES INIT 0000000000000001';
+function seedBaseline(overrides={}, {pin=true, artifact=adoptedPath}={}) {
+  return async ({home,worktree})=>{
+    const file=join(worktree,artifact);
+    await mkdir(dirname(file),{recursive:true});
+    await writeFile(file,adoptedBytes);
+    const snapshot=captureCandidate(worktree);
+    const receipt={
+      schema:'haes.repository.adoption-baseline.v1',
+      worktree:snapshot.worktree,
+      baseRevision:snapshot.baseRevision,
+      candidateDigest:snapshot.candidateDigest,
+      session:nativeRef.slice(7),
+      approvalPhrase:adoptionPhrase,
+      challenge:{fixture:true},
+      entries:snapshot.manifest.filter(entry=>snapshot.changedFiles.includes(entry.path)),
+      ...overrides,
+    };
+    const contents=JSON.stringify(receipt)+'\n';
+    const digest=createHash('sha256').update(contents).digest('hex');
+    const receiptPath=join(home,'haes-core','repositories','baselines',digest+'.json');
+    await mkdir(dirname(receiptPath),{recursive:true});
+    await writeFile(receiptPath,contents);
+    return {file,digest:pin?digest:undefined,receiptPath,contents};
+  };
 }
 
 async function reserve(engine,reservationId,agentId,nativeAgentRef,parentAgentId) {
@@ -43,10 +75,11 @@ async function reserve(engine,reservationId,agentId,nativeAgentRef,parentAgentId
   await call(engine,'bind_reservation',{reservationId,observation:{status:'running',source:'caller_report',at:new Date().toISOString(),nativeRef:nativeAgentRef,evidenceRef:'fixture:spawn'}});
 }
 
-async function start(t) {
-  const f=await setup(t);
+async function start(t, prepareBaseline, verifyAdoptionEvidence) {
+  const f=await setup(t,prepareBaseline,verifyAdoptionEvidence);
   const {engine,evidence,approval}=f;
   evidence.add(approval.approvalPhrase);
+  if(prepareBaseline)evidence.add(adoptionPhrase);
   await call(engine,'approve_scope',approval);
   const recommended=await call(engine,'recommend_execution');
   assert.deepEqual(recommended.task.recommendation.recommended,{model:'gpt-6.2-sol',effort:'xhigh'});
@@ -70,15 +103,113 @@ const asPrimary=(d,checks=[],documentationGate=docsNotRequired)=>review(d,{revie
 const primaryCheck=d=>({id:'primary_probe',result:'passed',exitCode:0,evidenceRef:'review:probe',candidateDigest:d.candidateDigest});
 
 test('modern gate requires observed exact approval and a clean pinned Git worktree',async t=>{
-  const {engine,evidence,feature,approval}=await setup(t);
+  const {engine,evidence,feature,approval,git}=await setup(t);
   await assert.rejects(engine.call('create_task',{taskId:'legacy',contract:contract()}),hasCode('HAES_SCOPE_REQUIRED'));
   await assert.rejects(call(engine,'approve_scope',approval),hasCode('USER_APPROVAL_NOT_OBSERVED'));
   evidence.add(approval.approvalPhrase);
   await writeFile(feature,'changed before approval');
   await assert.rejects(call(engine,'approve_scope',approval),hasCode('WORKTREE_BASE_NOT_CLEAN'));
+  git('add','src/feature.ts');
   await writeFile(feature,'export const result = 3;\n');
+  await assert.rejects(call(engine,'approve_scope',approval),hasCode('WORKTREE_BASE_NOT_CLEAN'));
+  git('reset','--','src/feature.ts');
   const approved=await call(engine,'approve_scope',approval);
   assert.equal(approved.task.approval.observed.source,'local_transcript');
+});
+
+test('a pinned, natively approved adoption receipt permits scope and preserves its exact files in delivery',async t=>{
+  let evidenceVerified=true;
+  const f=await start(t,seedBaseline(),async()=>evidenceVerified);
+  await writeFile(f.feature,'export const result = 4;\n');
+  await writeFile(f.baseline.file,'changed adoption artifact');
+  await assert.rejects(candidate(f),hasCode('ADOPTION_BASELINE_DRIFT'));
+  await writeFile(f.baseline.file,adoptedBytes);
+  f.git('add',adoptedPath);
+  await assert.rejects(candidate(f),hasCode('ADOPTION_BASELINE_DRIFT'));
+  f.git('reset','--',adoptedPath);
+  await writeFile(f.baseline.receiptPath,'changed local receipt');
+  await assert.rejects(candidate(f),hasCode('ADOPTION_BASELINE_INVALID'));
+  await writeFile(f.baseline.receiptPath,f.baseline.contents);
+  evidenceVerified=false;
+  await assert.rejects(candidate(f),hasCode('ADOPTION_BASELINE_INVALID'));
+  assert.equal((await call(f.engine,'routing_status')).task.deliveries.length,0);
+  evidenceVerified=true;
+  const delivery=await candidate(f);
+  assert.deepEqual(delivery.candidate.changedFiles,[adoptedPath,'src/feature.ts']);
+  assert.equal(delivery.candidate.manifest,undefined);
+});
+
+test('adoption files need an explicit receipt pin and an unchanged approval snapshot',async t=>{
+  const unpinned=await setup(t,seedBaseline({}, {pin:false}));
+  unpinned.evidence.add(unpinned.approval.approvalPhrase);
+  unpinned.evidence.add(adoptionPhrase);
+  await assert.rejects(call(unpinned.engine,'approve_scope',unpinned.approval),hasCode('WORKTREE_BASE_NOT_CLEAN'));
+
+  const {engine,evidence,feature,baseline,approval,git}=await setup(t,seedBaseline());
+  evidence.add(approval.approvalPhrase);
+  await assert.rejects(call(engine,'approve_scope',approval),hasCode('ADOPTION_BASELINE_APPROVAL_NOT_OBSERVED'));
+  evidence.add(adoptionPhrase);
+  await writeFile(feature,'unrelated change before scope approval');
+  await assert.rejects(call(engine,'approve_scope',approval),hasCode('ADOPTION_BASELINE_MISMATCH'));
+  await writeFile(feature,'export const result = 3;\n');
+  await writeFile(baseline.file,'changed adoption artifact');
+  await assert.rejects(call(engine,'approve_scope',approval),hasCode('ADOPTION_BASELINE_MISMATCH'));
+  await rm(baseline.file);
+  await assert.rejects(call(engine,'approve_scope',approval),hasCode('ADOPTION_BASELINE_MISMATCH'));
+  await writeFile(baseline.file,adoptedBytes);
+  git('-c','user.name=Fixture','-c','user.email=fixture@example.invalid','commit','--allow-empty','-qm','changed HEAD');
+  await assert.rejects(call(engine,'approve_scope',approval),hasCode('WORKTREE_BASE_NOT_CLEAN'));
+  assert.equal((await call(engine,'routing_status')).task.state,'AWAITING_SCOPE_APPROVAL');
+});
+
+test('receipt scope and native thread must match the adopted artifacts and feature approval',async t=>{
+  const otherSession='01a2275a-c000-7000-8000-000000000009';
+  const cases=[
+    ['disallowed file',seedBaseline({}, {artifact:'unrelated.txt'}),'ADOPTION_BASELINE_INVALID'],
+    ['unapproved index',seedBaseline({}, {artifact:'docs/INDEX.md'}),'ADOPTION_BASELINE_INVALID'],
+    ['missing proof challenge',seedBaseline({challenge:undefined}),'ADOPTION_BASELINE_INVALID'],
+    ['wrong worktree',seedBaseline({worktree:tmpdir()}),'ADOPTION_BASELINE_MISMATCH'],
+    ['wrong tree digest',seedBaseline({candidateDigest:'b'.repeat(64)}),'ADOPTION_BASELINE_MISMATCH'],
+    ['wrong thread',seedBaseline({session:otherSession}),'ADOPTION_BASELINE_APPROVAL_NOT_OBSERVED'],
+  ];
+  for(const [label,prepared,error] of cases)await t.test(label,async sub=>{
+    const {engine,evidence,approval}=await setup(sub,prepared);
+    evidence.add(approval.approvalPhrase);
+    evidence.add(adoptionPhrase);
+    await assert.rejects(call(engine,'approve_scope',approval),hasCode(error));
+  });
+});
+
+test('native approval and an exact receipt alone do not authorize adoption evidence',async t=>{
+  const {engine,evidence,approval}=await setup(t,seedBaseline(),null);
+  evidence.add(approval.approvalPhrase);
+  evidence.add(adoptionPhrase);
+  await assert.rejects(call(engine,'approve_scope',approval),hasCode('ADOPTION_BASELINE_INVALID'));
+  assert.equal((await call(engine,'routing_status')).task.state,'AWAITING_SCOPE_APPROVAL');
+});
+
+test('explicit index approval covers an index created during adoption',async t=>{
+  const phrase='APPROVE HAES INIT WITH DOCS/INDEX.MD 0000000000000002';
+  const {engine,evidence,approval}=await setup(t,seedBaseline({approvalPhrase:phrase}, {artifact:'docs/INDEX.md'}));
+  evidence.add(approval.approvalPhrase);
+  evidence.add(phrase);
+  assert.equal((await call(engine,'approve_scope',approval)).state,'APPROVED_FOR_IMPLEMENTATION');
+});
+
+test('approval rejects missing, corrupted, or redirected local receipt files',async t=>{
+  const {engine,evidence,baseline,approval}=await setup(t,seedBaseline());
+  evidence.add(approval.approvalPhrase);
+  evidence.add(adoptionPhrase);
+  await rm(baseline.receiptPath);
+  await assert.rejects(call(engine,'approve_scope',approval),hasCode('ADOPTION_BASELINE_INVALID'));
+  await writeFile(baseline.receiptPath,baseline.contents+'corruption');
+  await assert.rejects(call(engine,'approve_scope',approval),hasCode('ADOPTION_BASELINE_INVALID'));
+  await writeFile(baseline.receiptPath,baseline.contents);
+  const directory=dirname(baseline.receiptPath);
+  const moved=directory+'-redirected';
+  await rename(directory,moved);
+  await symlink(moved,directory,process.platform==='win32'?'junction':'dir');
+  await assert.rejects(call(engine,'approve_scope',approval),hasCode('ADOPTION_BASELINE_INVALID'));
 });
 
 test('delivery files, validation and two independent acceptance decisions bind to one exact candidate',async t=>{

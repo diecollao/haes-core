@@ -104,6 +104,10 @@ try {
   assert.equal(started.model, 'gpt-6.2-sol');
   assert.equal(started.reasoningEffort, 'xhigh');
   await send(prompt, 150_000);
+  const choiceText = (await snapshot()).items.filter(item => item.type === 'agentMessage').map(item => item.text).join('\n');
+  assert.match(choiceText, /INIT[\s\S]*GLOBAL_ONLY[\s\S]*OPT_OUT/i,
+    'The repository adoption gate should present its three choices first');
+  await send('GLOBAL_ONLY', 150_000);
   const before = await snapshot();
   report.beforeApproval = { clean: git('status', '--porcelain') === '', children: before.children.length };
   assert.deepEqual(report.beforeApproval, { clean: true, children: 0 }, 'No writes or implementation agents before approval');

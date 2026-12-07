@@ -18,9 +18,9 @@ Realiza una exploracion read-only y basada en evidencia. No ejecutes pulls, inst
 
 ## Adopción de conocimiento
 
-- En un repositorio existente sin HAES, aplica la orientación global sin escribir configuración compartida ni desplazar sus instrucciones.
-- Al iniciar una implementación material autorizada en un repositorio nuevo que pertenece al usuario, usa el `scripts/haes-bootstrap.mjs plan --root PROJECT` instalado (resuelve `runtimeRoot` desde `CODEX_HOME/haes-core/installation.json`) para inventariar fuentes existentes. La revisión ocurre dentro del alcance ya aprobado; solicita una decisión del propietario si la propiedad o el alcance de escritura no están claros.
-- No generes arquitectura, ADRs ni mapas vacíos. Solo propón un índice cuando existan fuentes autoritativas revisadas. Para aplicarlo exige confirmación de propiedad, aprobación exacta de `docs/INDEX.md` y una selección revisada ligada al fingerprint actual. Conserva índices existentes.
+- Conserva las instrucciones, la configuración y las fuentes de verdad del repositorio. Para el trabajo material, la etapa de preparación del skill decision-driven-engineering distingue el uso global de la adopción autorizada. Las consultas simples y correcciones mecánicas omiten esa etapa.
+- Usa el `scripts/haes-repository.mjs plan --root PROJECT` instalado para el inventario de adopción. Para un alcance independiente que solo autoriza revisar o crear el índice, usa `scripts/haes-bootstrap.mjs plan --root PROJECT`. Resuelve `runtimeRoot` desde `haes-core/installation.json` bajo el hogar efectivo de Codex.
+- Genera un índice solo cuando existan fuentes autoritativas revisadas. Para crearlo exige confirmación de propiedad, aprobación exacta de `docs/INDEX.md` y una selección revisada ligada al fingerprint actual. Conserva índices existentes.
 
 ## Limites
 

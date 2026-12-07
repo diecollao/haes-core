@@ -1,0 +1,8 @@
+{
+  "schema": "haes.repository.assets.v1",
+  "files": {
+    ".haes/config.json": "{\n  \"schema\": \"haes.repository.config.v1\",\n  \"knowledgeIndex\": \"docs/INDEX.md\",\n  \"validateKnowledgeGraph\": \"when-present\"\n}\n",
+    ".agents/skills/haes-project-orientation/SKILL.md": "---\nname: haes-project-orientation\ndescription: Orient HAES engineering work using this repository's existing instructions, documentation, source, and tests.\n---\n\n# Project orientation\n\nRead applicable repository instructions and the existing knowledge index or equivalent. Verify relevant architecture, decisions, and invariants against source and tests. Keep unclear claims explicit. Use the repository's existing validation commands and conventions.\n\nTo validate the adopted map, run the installed `haes-repository.mjs doctor --root .` with Node.js. Resolve the script from the release registered in the effective Codex home's `haes-core/installation.json`. If Codex loads the local `haes_project_explorer` role, it can perform bounded read-only exploration.\n",
+    ".codex/agents/haes_project_explorer.toml": "name = \"haes_project_explorer\"\ndescription = \"Read-only exploration using this repository's existing instructions and knowledge.\"\ndeveloper_instructions = \"\"\"\nRead applicable repository instructions and the existing knowledge index or equivalent. Follow only the relevant sources and tests. Report verified claims, invariants, exact evidence and open questions. Do not edit repository files.\n\"\"\"\n"
+  }
+}

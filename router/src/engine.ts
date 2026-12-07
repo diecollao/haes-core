@@ -8,7 +8,11 @@ import { available, meetsFloor, recommend, recommendationSchema, topBinding, wit
 import { classifyDecision, classificationSchema, DecisionError, type DecisionConfig } from './decisions.js';
 import { candidateIdentitySchema, contractSchema, executionSchema, evaluatorSchema, deliverySchema, reviewSchema, states, ref, type Catalog, type Contract, type DocumentationGate } from './schema.js';
 import { toolSchemas } from './tools.js';
-import { captureCandidate, assertCandidateUnchanged, type CandidateIdentity } from './candidate.js';
+import { captureCandidate, assertCandidateUnchanged, type CandidateEntry, type CandidateIdentity } from './candidate.js';
+import {
+  preservesAdoptionBaseline, readAdoptionBaseline, verifyInstalledAdoptionEvidence,
+  type AdoptionBaseline, type VerifyAdoptionEvidence,
+} from './adoption-baseline.js';
 import { observeApproval } from './approval.js';
 import { analyzePlan } from './dag.js';
 import { reservationSchema, telemetrySchema, workUnitSchema } from './lifecycle-schema.js';
@@ -77,17 +81,23 @@ const legacyActive=(db:DB)=>Object.values(db.tasks).flatMap(t=>
   [...(t.execution && !t.executionReleased?[t.execution]:[]),...t.specialists].filter(e=>!db.reservations?.some(r=>r.taskId===t.id && r.agentId===e.agentId)));
 type ObserveUser = (home:string, reference:string, phrase:string)=>Promise<z.infer<typeof observedApproval> | undefined>;
 type RouterOptions = {requireHaes?:boolean, codexHome?:string, observeUser?:ObserveUser, worktreeRoot?:string,
-  observeWorktreeOwner?:typeof observeWorktreeActivity, observeOpenFiles?:typeof checkOsOpenFiles};
+  observeWorktreeOwner?:typeof observeWorktreeActivity, observeOpenFiles?:typeof checkOsOpenFiles,
+  verifyAdoptionEvidence?:VerifyAdoptionEvidence};
 const osProbe = fileURLToPath(new URL('../scripts/worktree-open-files.py',import.meta.url));
-function candidateFor(contract:Contract, files?:string[]):CandidateIdentity {
+function candidateFor(contract:Contract, files?:string[]):{identity:CandidateIdentity;manifest:CandidateEntry[]} {
   if (!contract.haes) throw new RouterError('CANDIDATE_SCOPE_REQUIRED');
   try {
-    const {manifest: _manifest,...identity}=captureCandidate(contract.haes.worktree,{baseRevision:contract.haes.baseRevision,...(files?{declaredFiles:files}:{})});
-    return candidateIdentitySchema.parse(identity);
+    const {manifest,...identity}=captureCandidate(contract.haes.worktree,{baseRevision:contract.haes.baseRevision,...(files?{declaredFiles:files}:{})});
+    return {identity:candidateIdentitySchema.parse(identity),manifest};
   } catch(error) {
     const code=error instanceof Error ? /^CANDIDATE_[A-Z_]+/.exec(error.message)?.[0] : undefined;
     throw new RouterError(code ?? 'CANDIDATE_CAPTURE_FAILED');
   }
+}
+function requireAdoptionBaseline(home:string|undefined, digest:string) {
+  const receipt=readAdoptionBaseline(home,digest);
+  if(!receipt)throw new RouterError('ADOPTION_BASELINE_INVALID');
+  return receipt;
 }
 function humanPhrase(t:Task,decision:'accepted'|'rejected') {
   return `${decision==='accepted'?'ACCEPT':'REJECT'} DELIVERY ${t.id} v${t.contract!.version} ${t.deliveries.at(-1)!.candidateDigest}`;
@@ -107,6 +117,19 @@ export class RouterEngine {
   readonly store:JsonStore<DB>;
   constructor(dataDir:string, readonly catalog:Catalog, readonly decisionConfig:DecisionConfig, readonly transport:typeof fetch=fetch, private readonly options:RouterOptions={}) {
     this.store=new JsonStore(dataDir,v=>databaseSchema.parse(v),()=>({tasks:{}}));
+  }
+  private async verifyAdoptionBaseline(digest:string, pinned?:AdoptionBaseline):Promise<AdoptionBaseline> {
+    const home=this.options.codexHome;
+    if(!home)throw new RouterError('ADOPTION_BASELINE_INVALID');
+    const receipt=pinned ?? requireAdoptionBaseline(home,digest);
+    let verified=false;
+    try {
+      const verify=this.options.verifyAdoptionEvidence ?? verifyInstalledAdoptionEvidence;
+      verified=(await verify(home,digest,receipt))===true;
+    } catch { /* Evidence verification must succeed explicitly. */ }
+    if(!verified)throw new RouterError('ADOPTION_BASELINE_INVALID');
+    // Local receipt bytes may change while native history or evidence is being checked.
+    return requireAdoptionBaseline(home,digest);
   }
   async call(name:string,a:any):Promise<any> {
     const schema=toolSchemas[name as keyof typeof toolSchemas];
@@ -128,7 +151,7 @@ export class RouterEngine {
       const current=await this.store.read();
       const t=getTask(current.data,a.taskId);
       requireState(t,'IMPLEMENTING','TECHNICAL_REVIEW','TECHNICALLY_ACCEPTED','AWAITING_HUMAN_REVIEW');
-      return {ok:true,revision:current.revision,taskId:t.id,candidate:candidateFor(approved(t)),limitations};
+      return {ok:true,revision:current.revision,taskId:t.id,candidate:candidateFor(approved(t)).identity,limitations};
     }
     // Live calls happen outside the persistence lock. Commit only against the exact snapshot revision.
     let classification:any;
@@ -154,12 +177,32 @@ export class RouterEngine {
           if((t.haesRequired || this.options.codexHome) && !observed)throw new RouterError('USER_APPROVAL_NOT_OBSERVED');
         }
         if(t.contract?.haes && name==='approve_scope') {
-          const baseline=candidateFor(t.contract);
-          if(baseline.changedFiles.length || baseline.headRevision!==baseline.baseRevision)throw new RouterError('WORKTREE_BASE_NOT_CLEAN');
+          const home=this.options.codexHome;
+          const baselineDigest=t.contract.haes.adoptionBaselineDigest;
+          let receipt:AdoptionBaseline|undefined;
+          if(baselineDigest) {
+            const pinned=requireAdoptionBaseline(home,baselineDigest);
+            if(!home || observed?.threadId!==pinned.session)throw new RouterError('ADOPTION_BASELINE_APPROVAL_NOT_OBSERVED');
+            const adoptionApproval=await (this.options.observeUser ?? observeApproval)(home,`native:${pinned.session}`,pinned.approvalPhrase);
+            if(adoptionApproval?.threadId!==pinned.session)throw new RouterError('ADOPTION_BASELINE_APPROVAL_NOT_OBSERVED');
+            receipt=await this.verifyAdoptionBaseline(baselineDigest,pinned);
+          }
+          const {identity,manifest}=candidateFor(t.contract);
+          if(identity.headRevision!==identity.baseRevision || (!receipt && identity.changedFiles.length)) {
+            throw new RouterError('WORKTREE_BASE_NOT_CLEAN');
+          }
+          if(receipt && (identity.candidateDigest!==receipt.candidateDigest ||
+            identity.changedFiles.length!==receipt.entries.length || !preservesAdoptionBaseline(receipt,identity,manifest))) {
+            throw new RouterError('ADOPTION_BASELINE_MISMATCH');
+          }
         }
         if(t.contract?.haes && name==='record_delivery') {
           requireState(t,'IMPLEMENTING');
-          candidate=candidateFor(approved(t),a.delivery.files);
+          const baselineDigest=t.contract.haes.adoptionBaselineDigest;
+          const receipt=baselineDigest ? await this.verifyAdoptionBaseline(baselineDigest) : undefined;
+          const {identity,manifest}=candidateFor(approved(t),a.delivery.files);
+          if(receipt && !preservesAdoptionBaseline(receipt,identity,manifest))throw new RouterError('ADOPTION_BASELINE_DRIFT');
+          candidate=identity;
           if(candidate.candidateDigest!==a.delivery.candidateDigest)throw new RouterError('CANDIDATE_DIGEST_MISMATCH');
         }
         if(t.contract?.haes && !['approve_scope','record_delivery'].includes(name)) {

@@ -2,7 +2,7 @@
 
 | Topic | Source of truth | Implementation and checks |
 |---|---|---|
-| Global workflow and repository adoption | [Specification](SPECIFICATION.md), [adoption](ADOPTION.md) | `payload/codex/AGENTS.md`, `payload/codex/skills/decision-driven-engineering/SKILL.md`, `router/scripts/haes-bootstrap.mjs` |
+| Global workflow and repository adoption | [Specification](SPECIFICATION.md), [adoption](ADOPTION.md), [adoption decision](decisions/repository-adoption.md) | `payload/codex/AGENTS.md`, `router/scripts/haes-repository.mjs`, `router/scripts/haes-bootstrap.mjs`, `router/src/adoption-baseline.ts`, `router/test/haes-repository.test.mjs` |
 | Contracts, review, DAG and state | [Architecture](ARCHITECTURE.md) | `router/src/engine.ts`, `router/src/schema.ts`, `router/src/dag.ts`, `router/test/haes.test.mjs` |
 | Install, migrate, update and rollback | [Installation](INSTALL.md), [upgrade](UPGRADE.md), [compatibility](COMPATIBILITY.md) | `install.py`, `build_package.py`, `tests/test_installation.py` |
 | Hooks, memory and local policies | [Hook policy](HOOKS.md) | `payload/codex/supermemory/remote-memory-guard.cjs`, `tests/hooks.test.mjs` |

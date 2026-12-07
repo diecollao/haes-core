@@ -390,6 +390,9 @@ def install(home: Path, update: bool = False, migration: dict | None = None,
                  "canonicalPackageSha256": sha((PACKAGE / "manifest.json").read_bytes()), "managedFiles": managed,
                  "runtimeRoot": str(home / "haes-core" / "releases" / VERSION / "router"),
                  "stateDir": str(home / "task-router" / "data-haes")}
+        adoption_assets = manifest["runtimeHashes"].get("scripts/repository-adoption-assets.json")
+        if adoption_assets:
+            state["repositoryAdoptionAssetsSha256"] = adoption_assets
         if migration is not None:
             state["legacyMigration"] = migration
         if catalog_overlay is not None:
