@@ -150,7 +150,11 @@ export function installation({ home }) {
       typeof registered.runtimeRoot !== 'string' || !path.isAbsolute(registered.runtimeRoot)) throw new Error('Missing or invalid global HAES installation registration.');
   const relative = `haes-core/releases/${registered.version}/router`;
   const runtime = path.join(home, relative);
-  if (path.relative(runtime, registered.runtimeRoot) !== '') throw new Error('Global HAES runtime path disagrees with its release registration.');
+  // Python can register a Windows short path while Node resolves the physical Codex home.
+  if (path.relative(runtime, registered.runtimeRoot) !== '' && (process.platform !== 'win32' ||
+      path.relative(runtime, fs.realpathSync.native(registered.runtimeRoot)) !== '')) {
+    throw new Error('Global HAES runtime path disagrees with its release registration.');
+  }
   const pkg = JSON.parse(file(home, `${relative}/package.json`)?.toString('utf8') ?? 'null');
   if (pkg?.name !== 'decision-task-router' || pkg.version !== registered.version) throw new Error('Global HAES runtime version disagrees with its release registration.');
   for (const name of ['haes-repository.mjs', 'repository-adoption-state.mjs', 'knowledge-bootstrap.mjs', 'knowledge-graph.mjs']) {
