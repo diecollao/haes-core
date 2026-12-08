@@ -1,6 +1,6 @@
 {
   "name": "haes-core",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "description": "Local engineering workflows and safe setup for Codex and Claude Code",
   "license": "MIT",
   "repository": "https://github.com/diecollao/haes-core.git",

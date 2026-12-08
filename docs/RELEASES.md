@@ -2,6 +2,10 @@
 
 HAES Core uses semantic versions and the existing deterministic ZIP builder. Source, router and marketplace package versions must match. Published tags and assets are immutable. npm and marketplace publication are separate external release actions and require explicit authorization.
 
+## 1.6.0
+
+HAES Managed can use one explicit Codex request to initialize or update multiple repositories in scope. Each repository write verifies its own reviewed plan against the current checkout and binds the operation to observed user-message evidence. Creating a knowledge index and other repository maintenance retain their explicit approval workflows.
+
 ## 1.5.0
 
 Version 1.5.0 makes Native the default for new installations and retains the existing router in opt-in Managed mode. Existing Managed installations keep that mode unless explicitly switched. Preferences, historical evidence and repository knowledge are retained through explicit mode changes. GitHub Releases carries the ZIP, local npm tarball and SHA-256 checksums. [HAES Core 1.5.0](https://github.com/diecollao/haes-core/releases/tag/v1.5.0)

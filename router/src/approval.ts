@@ -6,7 +6,7 @@ import { observeDesktopApproval } from './desktop-approval.js';
 
 export const nativeThreadId = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
-export async function openNativeRollout(home: string, threadId: string, limit: number) {
+export async function openNativeRollout(home: string, threadId: string, limit: number, requireComplete = false) {
   if (!nativeThreadId.test(threadId)) return;
   const timestamp = Number.parseInt(threadId.replaceAll('-', '').slice(0, 12), 16);
   const paths: string[] = [];
@@ -18,13 +18,20 @@ export async function openNativeRollout(home: string, threadId: string, limit: n
       throw error;
     });
     for (const file of files) {
-      if (file.isFile() && file.name.startsWith('rollout-') && file.name.endsWith(`-${threadId}.jsonl`)) paths.push(join(folder,file.name));
+      if ((requireComplete || file.isFile()) && file.name.startsWith('rollout-') && file.name.endsWith(`-${threadId}.jsonl`)) paths.push(join(folder,file.name));
     }
   }
-  if (paths.length !== 1) return;
+  if (!paths.length) return;
+  if (paths.length !== 1) {
+    if (requireComplete) throw new Error('Multiple transcripts for the native thread.');
+    return;
+  }
   const file = paths[0]!;
   const stat = await lstat(file);
-  if (!stat.isFile() || stat.isSymbolicLink() || !stat.size || stat.size > limit) return;
+  if (!stat.isFile() || stat.isSymbolicLink() || !stat.size || stat.size > limit) {
+    if (requireComplete) throw new Error('The native transcript is unreadable or outside the evidence budget.');
+    return;
+  }
   return createReadStream(file, {encoding:'utf8',end:stat.size - 1});
 }
 

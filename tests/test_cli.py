@@ -1,13 +1,16 @@
 """Distribution checks against disposable homes and the packaged shared router."""
 
+from contextlib import closing
 import hashlib
 import json
 import os
 from pathlib import Path
 import shutil
+import sqlite3
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+import time
 import tomllib
 import unittest
 from unittest.mock import patch
@@ -227,6 +230,30 @@ class CliTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('"providerRequests":0', result.stdout)
         self.assertIn('"routerRegistered":false', result.stdout)
+
+    def test_managed_cli_applies_reviewed_plan_from_native_request(self):
+        self.cli("setup", "--runtime", "codex", "--mode", "managed", "--yes", *LEAD)
+        project = self.root / "sample"
+        project.mkdir()
+        subprocess.run(["git", "-C", str(project), "init", "--quiet"], check=True)
+        (project / "README.md").write_text("# Fixture\n", encoding="utf-8")
+        thread = "019b0000-0000-7000-8000-000000000001"
+        self.env["CODEX_SESSION_ID"] = thread
+        message_id = "fixture-request"
+        item = {"type": "userMessage", "id": message_id, "content": [
+            {"type": "text", "text": "Initialize HAES in sample."}]}
+        with closing(sqlite3.connect(self.codex / "thread_history_1.sqlite")) as db, db:
+            db.execute("""CREATE TABLE thread_items (
+                thread_id, turn_id, item_id, created_at_ms, rollout_ordinal, item_type, item_json)""")
+            db.execute("INSERT INTO thread_items VALUES (?, ?, ?, ?, ?, ?, ?)",
+                       (thread, "turn", message_id, int(time.time() * 1000), 1, "userMessage", json.dumps(item)))
+        planned = json.loads(self.cli("init", "plan", "--root", project, "--inspect-native-request").stdout)
+        self.assertEqual(planned["nativeRequest"]["messageId"], message_id)
+        result = json.loads(self.cli("init", "apply", "--root", project, "--native-request", message_id,
+                                     "--plan-fingerprint", planned["planFingerprint"]).stdout)
+        self.assertEqual(result["state"], "INITIALIZED")
+        self.assertTrue((project / ".haes" / "adoption.json").is_file())
+        self.assertFalse((project / "docs" / "INDEX.md").exists())
 
     def test_claude_reviewed_knowledge_init_plan_and_apply(self):
         self.cli("setup", "--runtime", "claude", "--yes")

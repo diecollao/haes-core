@@ -67,12 +67,20 @@ def arguments():
     parser.add_argument("--ref")
     parser.add_argument("--inactive", action="store_true", help="Confirm that the worktree owner has finished and the checkout is inactive.")
     parser.add_argument("--native-approval", action="store_true")
+    parser.add_argument("--native-request", metavar="MESSAGE_ID",
+                        help="Authorize Managed Codex adoption from an observed request in the active chat.")
+    parser.add_argument("--inspect-native-request", action="store_true",
+                        help="Include the eligible native request reference in a Managed adoption plan.")
+    parser.add_argument("--personal-project", action="store_true",
+                        help="Confirm the selected checkout is within the user's requested personal-project scope.")
     parser.add_argument("--version", action="version", version=install.VERSION)
     args = parser.parse_intermixed_args()
-    actions = {"config": ("show", "export", "import"), "init": ("plan", "apply"),
+    actions = {"config": ("show", "export", "import"), "init": ("plan", "apply", "update"),
                "graph": GRAPH_ACTIONS, "worktree": ("plan", "apply")}
     if args.action and args.action not in actions.get(args.command, ()):
         parser.error("Action does not apply to this command.")
+    if (args.native_request or args.inspect_native_request or args.personal_project) and args.command != "init":
+        parser.error("Native repository request options apply to init.")
     if args.values and args.command != "graph":
         parser.error("Extra positional values only apply to the knowledge graph.")
     if args.mode and (args.command not in ("setup", "update", "config") or args.action):
@@ -180,7 +188,7 @@ def installed_script(scope, runtime, name):
 
 def initialize(args, scope, installed):
     root = caller_path(args.root)
-    apply = args.action == "apply" and not args.dry_run
+    apply = args.action in ("apply", "update") and not args.dry_run
     node = shutil.which("node")
     if not node:
         raise ValueError("Node.js is required for repository initialization.")
@@ -189,16 +197,32 @@ def initialize(args, scope, installed):
     if args.runtime != "claude" and registered and (not installed or installed.get("mode", "managed") == "managed"):
         registration = load_json(registered)
         script = installed_script(scope, registration["runtimeRoot"], "haes-repository.mjs")
-        command = [node, script, "init" if apply else "plan", "--root", str(root), "--codex-home", str(scope.codex_home)]
+        operation = ("update" if args.action == "update" else "init") if apply else "plan"
+        command = [node, script, operation, "--root", str(root), "--codex-home", str(scope.codex_home)]
+        if args.inspect_native_request:
+            command.append("--inspect-native-request")
+        if args.personal_project:
+            command.append("--personal-project")
+        if args.native_request and (not apply or args.yes or args.native_approval):
+            raise ValueError("Use --native-request by itself on Managed init apply or init update.")
         if apply:
-            if not args.plan_fingerprint or not (args.native_approval or args.yes and not native):
-                raise ValueError("Use the reviewed plan fingerprint and --yes outside a native Codex session, or --native-approval inside it.")
-            command += ["--plan-fingerprint", args.plan_fingerprint, "--native-approval" if args.native_approval else "--approved"]
+            if not (args.native_request or args.native_approval or args.yes and not native):
+                raise ValueError("Use --native-request or --native-approval in Codex, or --yes outside a native session.")
+            if (operation == "init" or args.native_request) and not args.plan_fingerprint:
+                raise ValueError("Use the reviewed plan fingerprint for this repository operation.")
+            if args.plan_fingerprint:
+                command += ["--plan-fingerprint", args.plan_fingerprint]
+            if args.native_request:
+                command += ["--native-request", args.native_request]
+            else:
+                command += ["--native-approval" if args.native_approval else "--approved"]
             if args.selection:
                 command += ["--selection", str(caller_path(args.selection))]
-                if not args.native_approval:
+                if not args.native_approval and not args.native_request:
                     command.append("--approve-index")
         return subprocess.run(command, check=False).returncode
+    if args.native_request or args.inspect_native_request or args.personal_project or args.action == "update":
+        raise ValueError("Repository request authorization and adoption maintenance require Managed Codex.")
     if not installed:
         raise ValueError("Install HAES for a runtime before initializing a repository.")
     script = installed_script(scope, installed["runtimeRoot"], "haes-bootstrap.mjs")

@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
+import { normalizeNativeProse as normalize, topLevelProse } from './native-prose.js';
 import { latestNativeConversation, nativeMessageRefSchema, type NativeMessageRef } from './native-messages.js';
 import { hash, type Contract } from './schema.js';
 
@@ -50,7 +51,6 @@ export function deliveryInvitation(taskId: string, contract: Contract, deliveryI
   ].join('\n\n');
 }
 
-const normalize = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').replaceAll('’', "'").toLowerCase();
 const affirmative = new Set([
   'si', 'dale', 'hazlo', 'implementa', 'implementalo', 'procede', 'eso quiero', 'arreglalo', 'continua',
   'encargate tu', 'adelante', 'de acuerdo', 'correcto', 'yes', 'go ahead', 'do it', 'proceed', 'please proceed',
@@ -84,38 +84,6 @@ function tokens(text: string) {
   return (normalize(text).match(/[\p{L}\p{N}_-]{3,}/gu) ?? []).filter(token => !generic.has(token));
 }
 
-function topLevelProse(text: string) {
-  const clauses: string[] = [];
-  let fence: string | undefined;
-  let example = false;
-  let exampleBody = false;
-  for (const line of text.split(/\r?\n/u)) {
-    const marker = /^ {0,3}(`{3,}|~{3,})/u.exec(line)?.[1];
-    if (marker) {
-      if (!fence) fence = marker;
-      else if (marker.startsWith(fence) && line.trim() === marker) fence = undefined;
-      continue;
-    }
-    if (fence || /^(?: {4}|\t|\s*>|\s*["“‘]|\s*<!--)/u.test(line)) continue;
-    const plain = normalize(line.trim()).replace(/^(?:#{1,6}|[-*+]|\d+[.)])\s+/u,'').replace(/^\[.\]\s+/u,'')
-      .replace(/\*\*|__/gu,'');
-    if (!plain) {
-      if (exampleBody) example = exampleBody = false;
-      continue;
-    }
-    if (/^(?:for example|example|quoted text|hypothetical|por ejemplo|ejemplo|texto citado|supongamos)\b/u.test(plain)) {
-      example = true;
-      exampleBody = false;
-      continue;
-    }
-    if (example) {
-      exampleBody = true;
-      continue;
-    }
-    clauses.push(...plain.split(/(?<=[.!?;])\s+/u));
-  }
-  return clauses;
-}
 
 /** A lexical guard only. The Principal interprets intent and owns the precise contract. */
 function explicitImplementation(text: string, contract: Contract) {

@@ -14,6 +14,12 @@ Use the installed repository CLI for read-only detection, explicit maintenance, 
 
 When observed native adoption starts from a clean checkout, the router may accept an explicitly pinned receipt for the exact post-adoption candidate. Verify the actual Git identity, canonical asset catalog, completed journal, original adoption reply, feature scope reply and unchanged baseline paths at delivery.
 
+## Native repository requests in Managed Codex
+
+An explicit user request to initialize or update HAES can authorize multiple in-scope repositories. The Principal verifies that each named repository is the intended checkout. For a request covering the user's personal projects, the Principal verifies the ownership and scope of every selected target. The repository command checks observed user-message evidence from the active thread and a current plan fingerprint for each operation. The existing journal and receipt bind that evidence to the checkout and exact managed paths.
+
+A separate literal reply for each repository added friction to explicit requests that already covered the whole group. Using the observed request preserves the user decision and the reviewed plan. A bulk request applies only to normal initialization and update, and a new knowledge index requires approval of its exact path. The operation-specific workflow remains available for other changes and for an ambiguous request that needs clarification.
+
 ## Alternatives and consequences
 
 - Installing project configuration during global setup would affect repositories before their owners decide. Global installation keeps no project write scope.

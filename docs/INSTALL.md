@@ -73,7 +73,7 @@ haes init plan --root PATH_TO_REPOSITORY
 haes init apply --root PATH_TO_REPOSITORY --selection SELECTION_JSON --yes
 ```
 
-Native mode uses the shared graph and bootstrap tools without router registration. Managed Codex mode retains its existing repository adoption and native approval path. Existing adoption receipts and artifacts remain intact across a mode switch. Applying adoption remains separately scoped and uses the established approval flow.
+Native mode uses the shared graph and bootstrap tools without router registration. Managed Codex mode supports repository adoption using an explicit Codex request and a reviewed fingerprint for each repository, or the operation-specific approval path. Existing adoption receipts and artifacts remain intact across a mode switch. See [repository adoption](ADOPTION.md#explicit-codex-requests) for request-based initialization and updates.
 
 ## Safe Git worktree cleanup
 

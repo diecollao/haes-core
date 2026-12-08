@@ -1,10 +1,11 @@
 import { join } from 'node:path';
+import { existsSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
 import { nativeThreadId, openNativeRollout } from './approval.js';
-const itemId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_:-]{0,127}$/);
-const reference = { threadId: z.string().regex(nativeThreadId), turnId: itemId, messageId: itemId };
+export const nativeMessageId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_:-]{0,127}$/);
+const reference = { threadId: z.string().regex(nativeThreadId), turnId: nativeMessageId, messageId: nativeMessageId };
 export const nativeMessageRefSchema = z.discriminatedUnion('source', [
   z.object({ source: z.literal('desktop_thread_history'), ...reference }).strict(),
   z.object({ source: z.literal('local_transcript'), ...reference, itemLine: z.number().int().positive() }).strict(),
@@ -12,6 +13,7 @@ export const nativeMessageRefSchema = z.discriminatedUnion('source', [
 export type NativeMessageRef = z.infer<typeof nativeMessageRefSchema>;
 
 const maximumItemLength = 64 * 1024;
+const historyLimit = 24;
 const visiblePhases = ['commentary', 'final_answer', 'final'];
 type NativeMessage = {
   role: 'user' | 'assistant';
@@ -54,20 +56,21 @@ function desktopItem(threadId: string, row: DesktopItem): NativeMessage | undefi
   return { role, ref: parsed.data, at: row.created_at_ms, ...(text ? {text} : {}) };
 }
 
+const desktopColumns = `turn_id, item_id, created_at_ms, rollout_ordinal, item_type,
+  CASE WHEN length(item_json) <= ${maximumItemLength} THEN item_json END AS content`;
+
 function desktopConversation(home: string, threadId: string): Conversation | undefined {
   let db: DatabaseSync | undefined;
   try {
     db = new DatabaseSync(join(home, 'thread_history_1.sqlite'), {readOnly:true});
     db.exec('BEGIN');
-    const columns = `turn_id, item_id, created_at_ms, rollout_ordinal, item_type,
-      CASE WHEN length(item_json) <= ${maximumItemLength} THEN item_json END AS content`;
-    const latest = db.prepare(`SELECT ${columns} FROM thread_items
+    const latest = db.prepare(`SELECT ${desktopColumns} FROM thread_items
       WHERE thread_id = ? AND item_type = 'userMessage'
       ORDER BY rollout_ordinal DESC LIMIT 1`).get(threadId) as DesktopItem | undefined;
     if (!latest) return;
     const user = desktopItem(threadId, latest);
     if (!user) return;
-    const previous = db.prepare(`SELECT ${columns} FROM thread_items
+    const previous = db.prepare(`SELECT ${desktopColumns} FROM thread_items
       WHERE thread_id = ? AND rollout_ordinal < ? AND (item_type = 'userMessage' OR
         (item_type = 'agentMessage' AND CASE WHEN length(item_json) <= ${maximumItemLength} AND json_valid(item_json)
           THEN json_extract(item_json,'$.phase') IN (?, ?, ?) AND
@@ -76,6 +79,12 @@ function desktopConversation(home: string, threadId: string): Conversation | und
     return {user, preceding: previous ? desktopItem(threadId, previous) : undefined};
   } catch { /* A headless or unsupported Desktop database can have a scoped rollout. */ }
   finally { db?.close(); }
+}
+
+function isRealRolloutUser(item: any) {
+  const kinds = item?.internal_chat_message_metadata_passthrough?.content_item_kinds;
+  return item?.role === 'user' && Array.isArray(kinds) &&
+    kinds.some(kind => typeof kind === 'string' && kind.startsWith('user.'));
 }
 
 function rolloutItem(threadId: string, item: any, itemLine: number, at: number, turnId?: string, channel?: unknown): NativeMessage | undefined {
@@ -87,7 +96,7 @@ function rolloutItem(threadId: string, item: any, itemLine: number, at: number, 
   if (item.role === 'user') {
     // The host persists AGENTS.md and environment context under role=user too.
     const kinds = metadata?.content_item_kinds;
-    if (!Array.isArray(kinds) || !kinds.some(kind => typeof kind === 'string' && kind.startsWith('user.'))) return;
+    if (!isRealRolloutUser(item) || !Array.isArray(kinds)) return;
     const text = kinds.every(kind => kind === 'user.text') && kinds.length === item.content?.length
       ? textParts(item.content, 'input_text') : undefined;
     return {role:'user', ref:parsed.data, at, ...(text ? {text} : {})};
@@ -98,12 +107,26 @@ function rolloutItem(threadId: string, item: any, itemLine: number, at: number, 
   }
 }
 
-async function rolloutConversation(home: string, threadId: string): Promise<Conversation | undefined> {
-  const stream = await openNativeRollout(home, threadId, 64 * 1024 * 1024);
+function desktopUserMessages(home: string, threadId: string) {
+  const file = join(home, 'thread_history_1.sqlite');
+  if (!existsSync(file)) return [];
+  let db: DatabaseSync | undefined;
+  try {
+    db = new DatabaseSync(file, {readOnly:true});
+    const rows = db.prepare(`SELECT ${desktopColumns} FROM thread_items
+      WHERE thread_id = ? AND item_type = 'userMessage'
+      ORDER BY rollout_ordinal DESC LIMIT ?`).all(threadId, historyLimit) as DesktopItem[];
+    // A malformed user event must not hide a later revocation.
+    const messages = rows.reverse().map(row => desktopItem(threadId, row));
+    if (messages.every(message => message !== undefined)) return messages;
+  } catch { /* Present but unreadable evidence cannot prove an older request current. */ }
+  finally { db?.close(); }
+}
+
+async function scanRollout(home: string, threadId: string, observe: (message: NativeMessage) => void, usersOnly = false) {
+  const stream = await openNativeRollout(home, threadId, 64 * 1024 * 1024, usersOnly);
   if (!stream) return;
   const lines = createInterface({input:stream,crlfDelay:Infinity});
-  let previous: NativeMessage | undefined;
-  let latest: Conversation | undefined;
   let scoped = false;
   let itemLine = 0;
   let turnId: string | undefined;
@@ -111,28 +134,58 @@ async function rolloutConversation(home: string, threadId: string): Promise<Conv
     for await (const line of lines) {
       itemLine++;
       if (!line.includes('"session_meta"') && !line.includes('"task_started"') &&
-          !(line.includes('"response_item"') && /"role"\s*:\s*"(?:user|assistant)"/.test(line))) continue;
-      if (line.length > maximumItemLength) return;
+          !(line.includes('"response_item"') &&
+            (usersOnly ? /"role"\s*:\s*"user"/ : /"role"\s*:\s*"(?:user|assistant)"/).test(line))) continue;
+      if (!usersOnly && line.length > maximumItemLength) return false;
       let entry;
-      try { entry = JSON.parse(line); } catch { continue; }
+      try { entry = JSON.parse(line); }
+      catch { if (usersOnly) return false; else continue; }
       const item = entry.payload;
       if (entry.type === 'session_meta') {
-        if (item?.id !== threadId) return;
+        if (item?.id !== threadId) return false;
         scoped = true;
       }
       if (!scoped) continue;
       if (entry.type === 'event_msg' && item?.type === 'task_started') turnId = item.turn_id;
       if (entry.type !== 'response_item' || item?.type !== 'message') continue;
       const message = rolloutItem(threadId, item, itemLine, Date.parse(entry.timestamp), turnId, entry.channel);
-      if (!message) continue;
-      if (message.role === 'user') latest = {user:message, preceding:previous};
-      previous = message;
+      if (message) observe(message);
+      else if (usersOnly && isRealRolloutUser(item)) return false;
     }
-    return latest;
+    return scoped;
   } finally {
     lines.close();
     stream.destroy();
   }
+}
+
+async function rolloutConversation(home: string, threadId: string): Promise<Conversation | undefined> {
+  let previous: NativeMessage | undefined;
+  let latest: Conversation | undefined;
+  const complete = await scanRollout(home, threadId, message => {
+    if (message.role === 'user') latest = {user:message, preceding:previous};
+    previous = message;
+  });
+  if (complete) return latest;
+}
+
+/** Reconcile both local stores so a newer user reply in either store can veto a request. */
+export async function recentNativeUserMessages(home: string, threadId: string) {
+  if (!nativeThreadId.test(threadId)) return [];
+  const desktop = desktopUserMessages(home, threadId);
+  if (!desktop) return [];
+  const rollout: NativeMessage[] = [];
+  const complete = await scanRollout(home, threadId, message => {
+    if (message.role !== 'user') return;
+    rollout.push(message);
+    if (rollout.length > historyLimit) rollout.shift();
+  }, true).catch(() => false);
+  if (complete === false) return [];
+  // A request before the retained suffix of either store cannot establish that
+  // all later messages were checked. Preserve both native references for duplicates.
+  const oldest = Math.max(desktop.length === historyLimit ? desktop[0]?.at ?? 0 : 0,
+    rollout.length === historyLimit ? rollout[0]?.at ?? 0 : 0);
+  return [...rollout, ...desktop].filter(message => message.at >= oldest).sort((a, b) => a.at - b.at);
 }
 
 /** Read only the registered evaluator thread. Text stays inside the authorization check. */

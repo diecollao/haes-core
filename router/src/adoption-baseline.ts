@@ -1,9 +1,11 @@
 import { createHash } from 'node:crypto';
 import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, type BigIntStats } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import type { CandidateEntry, CandidateIdentity } from './candidate.js';
 import { hash, revision } from './schema.js';
+import { observeRepositoryRequest, repositoryRequestEvidenceSchema, type RepositoryRequestTarget } from './repository-authorization.js';
 
 const indexPath = 'docs/INDEX.md';
 const paths = [
@@ -34,6 +36,12 @@ const receiptSchema = z.object({
   const names = new Set(receipt.entries.map(entry => entry.path));
   const approvedIndex = !receipt.approvalPhrase.startsWith('APPROVE HAES INIT ') ||
     receipt.approvalPhrase.startsWith('APPROVE HAES INIT WITH DOCS/INDEX.MD ');
+  if (Object.hasOwn(receipt.challenge, 'request')) {
+    const result = repositoryRequestEvidenceSchema.safeParse(receipt.challenge.request);
+    if (!result.success || result.data.observed.threadId !== receipt.session || names.has(indexPath) ||
+        (receipt.challenge.operation !== 'init' && receipt.challenge.operation !== 'update') ||
+        !hash.safeParse(receipt.challenge.fingerprint).success) return false;
+  }
   return names.size === receipt.entries.length && (!names.has(indexPath) || approvedIndex);
 });
 export type AdoptionBaseline = z.infer<typeof receiptSchema>;
@@ -48,6 +56,18 @@ export const verifyInstalledAdoptionEvidence: VerifyAdoptionEvidence = async (ho
   const { verifyBaselineEvidence } = await import(evidenceModule) as { verifyBaselineEvidence: VerifyAdoptionEvidence };
   return verifyBaselineEvidence(home, digest, receipt);
 };
+
+export async function verifyAdoptionRequest(home: string, receipt: AdoptionBaseline) {
+  const parsed = repositoryRequestEvidenceSchema.safeParse(receipt.challenge.request);
+  const operation = receipt.challenge.operation;
+  if (!parsed.success || (operation !== 'init' && operation !== 'update') || parsed.data.observed.threadId !== receipt.session) return false;
+  const { repositoryRequestTarget } = await import(evidenceModule) as {
+    repositoryRequestTarget: (root: string, personal: boolean) => RepositoryRequestTarget,
+  };
+  const actual = await observeRepositoryRequest(home, receipt.session, operation,
+    repositoryRequestTarget(receipt.worktree, parsed.data.scope === 'personal-projects'), parsed.data.observed.messageId);
+  return isDeepStrictEqual(parsed.data, actual);
+}
 
 function receiptDirectory(home: string): string | undefined {
   let directory = resolve(home);

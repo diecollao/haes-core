@@ -8,7 +8,7 @@ import { createReviewPlan, prepareReviewedSelection } from './knowledge-bootstra
 import { buildGraph, validateGraph } from './knowledge-graph.mjs';
 import {
   INDEX, MANIFEST, CONFIG, adoptionManifest, applyJournal, approvalPhrase, decode, encode, file, git, hashPattern,
-  historicArtifact, installation, json, locate, manifest, nextHistory, readLedger, readLocal, reversePending, saveLedger,
+  historicArtifact, installation, json, locate, manifest, nextHistory, readLedger, readLocal, repositoryRequestTarget, reversePending, saveLedger,
   sessionFile, sessionPattern, sha, textHash, withLock, writeLocal,
 } from './repository-adoption-state.mjs';
 
@@ -25,8 +25,9 @@ function parse(argv) {
   if (!supported.includes(operation)) throw new Error(`Usage: haes-repository.mjs <${supported.join('|')}> [--root PATH] [--codex-home PATH]`);
   const options = { operation, root: process.cwd(), home: process.env.CODEX_HOME || path.join(os.homedir(), '.codex') };
   const values = new Map([['--root', 'root'], ['--codex-home', 'home'], ['--session', 'session'],
-    ['--plan-fingerprint', 'fingerprint'], ['--selection', 'selection']]);
-  const flags = new Map([['--approved', 'manualApproval'], ['--native-approval', 'nativeApproval'], ['--approve-index', 'approveIndex']]);
+    ['--plan-fingerprint', 'fingerprint'], ['--selection', 'selection'], ['--native-request', 'requestMessage']]);
+  const flags = new Map([['--approved', 'manualApproval'], ['--native-approval', 'nativeApproval'], ['--approve-index', 'approveIndex'],
+    ['--inspect-native-request', 'inspectRequest'], ['--personal-project', 'personalProject']]);
   const seen = new Set();
   for (let i = 0; i < args.length; i++) {
     const key = args[i];
@@ -42,9 +43,22 @@ function parse(argv) {
   if (options.session && nativeSession && options.session !== nativeSession) throw new Error('Explicit session disagrees with the native session.');
   options.session ??= nativeSession;
   if (options.session && !sessionPattern.test(options.session)) throw new Error('Native session must be a UUIDv7.');
-  if (options.manualApproval && (options.session || options.nativeApproval)) throw new Error('Native sessions require --native-approval for repository-level decisions.');
+  if (options.manualApproval && (options.session || options.nativeApproval || options.requestMessage)) throw new Error('Native sessions require verifiable native evidence for repository-level decisions.');
   if (options.approveIndex && (!options.selection || !options.manualApproval)) throw new Error('--approve-index is for manual reviewed index creation.');
-  if ((options.fingerprint || options.selection || options.approveIndex) && operation !== 'init') throw new Error('Index selection and plan fingerprint apply to init only.');
+  if ((options.selection || options.approveIndex) && operation !== 'init') throw new Error('Index selection applies to init only.');
+  if (options.fingerprint && operation !== 'init' && !(operation === 'update' && options.requestMessage)) {
+    throw new Error('A plan fingerprint applies to init or to update by native request.');
+  }
+  if (options.requestMessage && (!nativeSession || !['init', 'update'].includes(operation) ||
+      !/^[A-Za-z0-9][A-Za-z0-9_:-]{0,127}$/.test(options.requestMessage) || options.nativeApproval || options.selection || options.approveIndex)) {
+    throw new Error('A native request applies to init or update in the active Codex thread, without index selection or other approval flags.');
+  }
+  if (options.inspectRequest && (operation !== 'plan' || !nativeSession)) {
+    throw new Error('Inspect native requests with plan in the active Codex thread.');
+  }
+  if (options.personalProject && !options.requestMessage && !options.inspectRequest) {
+    throw new Error('A personal project attestation requires native request inspection or authorization.');
+  }
   return options;
 }
 
@@ -200,16 +214,38 @@ function inspectConventions(ctx) {
 async function plan(ctx) {
   const knowledge = await createReviewPlan(ctx.root);
   const conventions = inspectConventions(ctx);
+  const action = { NOT_INITIALIZED: 'init', UPDATE_AVAILABLE: 'update' }[ctx.project.state] ?? null;
   const planFingerprint = sha(JSON.stringify([ctx.repositoryId, ctx.worktreeId, ctx.global?.version, head(ctx), ctx.ledger.epoch,
-    ctx.preferences.epoch, ctx.project.state, ctx.project.fingerprints, knowledge.fingerprint, knowledge.index, conventions, ctx.global?.current.hashes]));
+    ctx.preferences.epoch, ctx.project.state, ctx.project.fingerprints, knowledge.fingerprint, knowledge.index, conventions,
+    ctx.global?.current.hashes, repositoryRequestTarget(ctx.root, false).names]));
+  const request = ctx.options.inspectRequest && ctx.global && !ctx.preferences.optedOut && action ?
+    await findRequest(ctx, action) : null;
   return { ...(await status(ctx, 'plan')), planFingerprint, knowledge, conventions,
     plannedPaths: [...(ctx.global?.current.assets.keys() ?? []), MANIFEST], optionalReviewedIndex: knowledge.index.state === 'absent' ? INDEX : null,
-    approvalPhrase: phrase(ctx, 'init', planFingerprint), approvalPhraseWithIndex: phrase(ctx, 'init with docs/INDEX.md', planFingerprint) };
+    approvalPhrase: phrase(ctx, 'init', planFingerprint), approvalPhraseWithIndex: phrase(ctx, 'init with docs/INDEX.md', planFingerprint),
+    ...(ctx.options.inspectRequest ? { nativeRequest: request ? { operation: action, messageId: request.observed.messageId, scope: request.scope } : null } : {}) };
+}
+
+async function findRequest(ctx, operation, messageId) {
+  const { observeRepositoryRequest } = await runtimeImport(ctx.global.runtime, 'repository-authorization');
+  return observeRepositoryRequest(ctx.home, ctx.options.session, operation,
+    repositoryRequestTarget(ctx.root, Boolean(ctx.options.personalProject)), messageId, ctx.ledger.rolledBackAt);
 }
 
 async function authorize(ctx, proof) {
   const { options, global } = ctx;
   if (options.manualApproval) return null;
+  if (options.requestMessage) {
+    const current = load(ctx);
+    const reviewed = await plan(current);
+    const rechecked = challenge(current, proof.operation, reviewed.planFingerprint);
+    if (approvalPhrase(rechecked) !== approvalPhrase(proof)) {
+      throw new Error('Repository adoption state changed during authorization. Review the current plan.');
+    }
+    const request = await findRequest(ctx, proof.operation, options.requestMessage);
+    if (!request) throw new Error('An in-scope native repository request was not observed.');
+    return { ...proof, request };
+  }
   if (!options.nativeApproval || !options.session) throw new Error('Explicit approval is required for this operation.');
   if (!global) throw new Error('A verified global runtime is required to observe native approval.');
   const { observeApproval } = await runtimeImport(global.runtime, 'approval');
@@ -252,16 +288,18 @@ async function publishBaseline(ctx, before, transaction) {
   } catch { return null; }
 }
 
-async function complete(ctx, transaction, direction) {
+async function complete(ctx, transaction, direction, requestChallenge) {
+  const challenge = requestChallenge ?? transaction.approval;
   let before;
-  if (transaction.approval && !ctx.ledger.pending && direction === 'forward') {
+  if (challenge && !ctx.ledger.pending && direction === 'forward') {
     try {
       const { captureCandidate } = await runtimeImport(ctx.global.runtime, 'candidate');
       const snapshot = captureCandidate(ctx.root);
-      if (!snapshot.changedFiles.length && snapshot.headRevision === transaction.approval.head &&
+      if (!snapshot.changedFiles.length && snapshot.headRevision === challenge.head &&
           git(ctx.root, ['status', '--porcelain=v1', '-z', '--untracked-files=all']).length === 0) before = snapshot;
     } catch { /* Adoption can also be explicitly requested outside a clean contract checkout. */ }
   }
+  if (requestChallenge) transaction = { ...transaction, approval: await authorize(ctx, requestChallenge) };
   const pending = { ...ctx.ledger, pending: { transaction, direction }, epoch: randomUUID(), baseline: null };
   saveLedger(ctx, pending);
   try {
@@ -270,7 +308,8 @@ async function complete(ctx, transaction, direction) {
       throw new Error('Generated index failed knowledge graph validation.');
     }
     const baseline = await publishBaseline(ctx, before, transaction);
-    saveLedger(ctx, { history: nextHistory(ctx.ledger, transaction, direction), pending: null, epoch: pending.epoch, baseline });
+    const rolledBackAt = direction === 'backward' ? Date.now() : ctx.ledger.rolledBackAt;
+    saveLedger(ctx, { history: nextHistory(ctx.ledger, transaction, direction), pending: null, epoch: pending.epoch, baseline, rolledBackAt });
   } catch (error) {
     try {
       applyJournal(ctx, transaction, reversePending(pending));
@@ -293,7 +332,7 @@ async function changeProject(ctx) {
     await authorize(ctx, challenge(ctx, operation));
     if (ledger.pending?.direction === 'forward') {
       applyJournal(ctx, transaction, 'backward');
-      saveLedger(ctx, { ...ledger, pending: null, epoch: randomUUID(), baseline: null });
+      saveLedger(ctx, { ...ledger, pending: null, epoch: randomUUID(), baseline: null, rolledBackAt: Date.now() });
     } else await complete(ctx, transaction, 'backward');
     return 'ROLLED_BACK';
   }
@@ -308,14 +347,15 @@ async function changeProject(ctx) {
   const allowed = { init: 'NOT_INITIALIZED', repair: 'PARTIALLY_INITIALIZED', update: 'UPDATE_AVAILABLE' };
   if (target.state !== allowed[operation]) throw new Error(`${operation} does not apply to ${target.state}.`);
 
-  const reviewedPlan = operation === 'init' ? await plan(ctx) : null;
+  const reviewedPlan = operation === 'init' || options.requestMessage ? await plan(ctx) : null;
   if (reviewedPlan && (!hashPattern.test(options.fingerprint ?? '') || options.fingerprint !== reviewedPlan.planFingerprint)) {
-    throw new Error('A current reviewed plan fingerprint is required for init.');
+    throw new Error('A current reviewed plan fingerprint is required for repository adoption.');
   }
   if (options.selection && (reviewedPlan.optionalReviewedIndex !== INDEX || (options.manualApproval && !options.approveIndex))) {
     throw new Error('An absent docs/INDEX.md and explicit approval of its exact write are required.');
   }
-  const proof = await authorize(ctx, challenge(ctx, options.selection ? 'init with docs/INDEX.md' : operation, reviewedPlan?.planFingerprint));
+  const intended = challenge(ctx, options.selection ? 'init with docs/INDEX.md' : operation, reviewedPlan?.planFingerprint);
+  const proof = options.requestMessage ? null : await authorize(ctx, intended);
   const version = operation === 'repair' ? target.expected?.version ?? global.version : global.version;
   const versionAssets = global.previous.get(version) ?? global.current;
   const desired = new Map(versionAssets.assets);
@@ -347,7 +387,8 @@ async function changeProject(ctx) {
     changes.push({ path: relative, before: encode(current), after: encode(bytes) });
   }
   if (!changes.length) return 'NOT_CHANGED';
-  await complete(ctx, { operation, changes, ...(proof ? { approval: proof } : {}), ...(review ? { review } : {}) }, 'forward');
+  await complete(ctx, { operation, changes, ...(proof ? { approval: proof } : {}), ...(review ? { review } : {}) },
+    'forward', options.requestMessage ? intended : undefined);
   return { init: 'INITIALIZED', repair: 'REPAIRED', update: 'UPDATED' }[operation];
 }
 
@@ -366,7 +407,8 @@ async function run(options) {
   if (['global-only', 'reset'].includes(options.operation) && !options.session) {
     throw new Error('A native session is required to change a session choice.');
   }
-  if (!['global-only', 'reset'].includes(options.operation) && !options.manualApproval && !(options.nativeApproval && options.session)) {
+  if (!['global-only', 'reset'].includes(options.operation) && !options.manualApproval &&
+      !((options.nativeApproval || options.requestMessage) && options.session)) {
     throw new Error('Explicit approval is required for this operation.');
   }
   return withLock(ctx, async () => {

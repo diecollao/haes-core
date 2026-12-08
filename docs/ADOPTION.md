@@ -16,7 +16,7 @@ Open a repository normally. The Principal reads the local instructions and knowl
 | `GLOBAL_ONLY` | Explicitly defer repository adoption for this native thread. Global HAES remains available. |
 | `OPT_OUT` | Explicitly suppress future adoption prompts for this Git repository until enabled. Global HAES remains available. |
 
-The Principal continues the feature request under global HAES regardless of repository adoption preference. If the user explicitly requests adoption or maintenance, a native reply authorizing that repository operation must be observed using the existing CLI evidence flow. The shell flag `--approved` is for a developer running the command outside a native session. Feature scope provenance is bound to the actual user request and its contract; it is not a separate repository choice or a repeated exact-phrase approval.
+The Principal continues feature work under global HAES regardless of repository adoption preference. An explicit user request can authorize Managed initialization or an update of existing adoption. Feature implementation and repository adoption each require authorization for their stated scope. The shell flag `--approved` is for a developer running the command outside a native session.
 
 Resolve `RUNTIME_ROOT` from `runtimeRoot` in `haes-core/installation.json` under the effective Codex home. Run the registered release's command from anywhere inside the Git checkout. The optional `--codex-home` flag selects a different installed home.
 
@@ -40,15 +40,31 @@ The read-only `plan` includes the existing bounded knowledge bootstrap inventory
 
 For an absent `docs/INDEX.md`, the owner can separately approve adding that exact path and supply a reviewed bootstrap selection. Use `init --approved --plan-fingerprint PLAN_FINGERPRINT --approve-index --selection REVIEWED.json` in a manual shell. In Codex the phrase is `approvalPhraseWithIndex` and the command uses `--native-approval` instead of manual flags. Select existing, verified documents only. The tool verifies the selection against the current inventory and checks the graph after writing the index. `doctor` also reports existing graph issues. It leaves existing knowledge maps and project-specific conventions intact.
 
+## Explicit Codex requests
+
+Codex can apply a reviewed init or update plan using the actual user request in the active chat. One request can cover multiple named repositories or all the user's personal projects. For a personal-project request, the Principal reviews the inventory, verifies each checkout's identity and ownership, and supplies `--personal-project` for each matching target. HAES uses this assertion as local operator evidence. It cannot determine project ownership.
+
+For each in-scope repository, inspect its current plan:
+
+```text
+haes init plan --root PROJECT --inspect-native-request --personal-project
+haes init apply --root PROJECT --native-request MESSAGE_ID --plan-fingerprint PLAN_FINGERPRINT --personal-project
+haes init update --root PROJECT --native-request MESSAGE_ID --plan-fingerprint PLAN_FINGERPRINT --personal-project
+```
+
+Use the operation reported by `nativeRequest.operation` and the reference reported by `nativeRequest.messageId`. Omit `--personal-project` for explicit named targets. The equivalent installed commands are `haes-repository.mjs plan`, `init` and `update` with the same options. Review each project's inventory, known artifacts and status before writing. The original request can supply the same reference for several checkouts. A new plan is required if the target, installation, state or reviewed evidence changes. A completed rollback invalidates earlier requests for that checkout.
+
+Inspection reports the matching reference, operation and scope. Apply checks local user events for the active chat, a recent request, eligible scope and later withdrawal or narrowing. Missing or ambiguous evidence leaves the operation unapplied. The lexical checks cover explicit wording. The Principal interprets the actual request and its constraints. The local journal records the message reference and digest with the plan challenge. The native request authorizes the standard adoption artifacts for that checkout. Knowledge index creation, repair, rollback, opt-out, re-enabling, pushes and production deployment each retain their own authorization path.
+
 ## Maintenance and rollback
 
-Use `repair`, `update`, `rollback`, `opt-out`, or `enable` with `--approved` in a manual shell. For native use, `status` provides the applicable exact `approvalPhrases`, and the operation takes `--native-approval`. Use `global-only` and `reset` in the current native thread to set or clear its deferral. `reset` does not clear persistent opt-out. `enable` clears persistent opt-out and does not initialize the repository.
+Use `repair`, `update`, `rollback`, `opt-out`, or `enable` with `--approved` in a manual shell. For the native exact-reply path, `status` provides the applicable `approvalPhrases` and the operation takes `--native-approval`. Explicit Managed init and update requests can use the request-based path above. Use `global-only` and `reset` in the current native thread to set or clear its deferral. `reset` does not clear persistent opt-out. `enable` clears persistent opt-out and does not initialize the repository.
 
 Preferences and transaction records live under `haes-core/repositories/` in the effective Codex home. Opt-out follows the real Git common directory across linked worktrees. Separate clones have separate choices. A move on the same filesystem preserves the identity where the filesystem supplies a stable file ID. Rollback records are specific to each checkout and retain preimages from up to 12 operations. Rollback applies the latest local transaction in reverse, stops at later edits, and leaves unrelated files intact. An interrupted transaction can be resumed with `repair` or reversed with `rollback`. An existing unsupported manifest, path conflict, or edited managed file requires explicit local resolution.
 
 Updates replace prior assets only when their bytes match a recognized version. The currently registered release verifies its asset catalog using the SHA-256 from installation. A retained previous release can provide a distinct verified catalog. A developer with a fresh home may update an older installation when its asset hashes match a supported catalog. A distinct older catalog must be available and verified before its files can be replaced.
 
-When observed native adoption writes are the only changes on a clean Git base, the command records the exact resulting snapshot and its local authorization as an adoption baseline. The Principal can include its digest in the feature contract. The router verifies the receipt, the registered asset catalog, the completed transaction, the native adoption reply and the current Git snapshot. The baseline paths remain part of the candidate and must retain their bytes and Git index state through delivery. A different native thread or a checkout with unrelated edits follows the existing clean integration rule.
+When observed native adoption writes are the only changes on a clean Git base, the command records the exact resulting snapshot and its local authorization as an adoption baseline. The Principal can include its digest in the feature contract. The router verifies the receipt, the registered asset catalog, the completed transaction, the observed native adoption evidence and the current Git snapshot. The baseline paths remain part of the candidate and must retain their bytes and Git index state through delivery. A different native thread or a checkout with unrelated edits follows the existing clean integration rule.
 
 ## Standalone knowledge bootstrap
 

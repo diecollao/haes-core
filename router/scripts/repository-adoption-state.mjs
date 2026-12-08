@@ -203,6 +203,16 @@ export function adoptionManifest(bytes, global) {
   } catch { return null; }
 }
 
+export function repositoryRequestTarget(root, personal) {
+  const names = [path.basename(root)];
+  try {
+    const origin = git(root, ['config', '--local', '--get', 'remote.origin.url']).toString('utf8').trim();
+    const remote = /^(?:[a-z]+:\/\/[^\s/]+\/|[^\s/:]+@[^\s/:]+:)([\w.-]+\/[\w.-]+?)\/?$/i.exec(origin)?.[1];
+    if (remote) names.push(remote.replace(/\.git$/i, ''));
+  } catch { /* A local checkout can still be named explicitly by its directory. */ }
+  return { names: names.map(name => name.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()), personal };
+}
+
 export function approvalPhrase(challenge) {
   return `APPROVE HAES ${challenge.operation.toUpperCase()} ${sha(JSON.stringify(challenge)).slice(0, 16)}`;
 }
@@ -253,7 +263,10 @@ export function readLedger(ctx) {
   if (!ledger || !Array.isArray(ledger.history) || ledger.history.length > historyLimit || !ledger.history.every(validTransaction) ||
       (ledger.pending !== null && (!['forward', 'backward'].includes(ledger.pending?.direction) || !validTransaction(ledger.pending?.transaction))) ||
       (ledger.epoch !== null && typeof ledger.epoch !== 'string') ||
-      (ledger.baseline !== null && !hashPattern.test(ledger.baseline))) throw new Error('Invalid local adoption journal.');
+      (ledger.baseline !== null && !hashPattern.test(ledger.baseline)) ||
+      (ledger.rolledBackAt !== undefined && (!Number.isSafeInteger(ledger.rolledBackAt) || ledger.rolledBackAt < 0))) {
+    throw new Error('Invalid local adoption journal.');
+  }
   return ledger;
 }
 
@@ -310,6 +323,8 @@ export function verifyBaselineEvidence(home, digest, receipt) {
       challenge.repositoryId !== ctx.repositoryId || challenge.worktreeId !== ctx.worktreeId ||
       challenge.session !== receipt.session || challenge.head !== receipt.baseRevision ||
       challenge.operation.split(' ', 1)[0] !== record.operation || approvalPhrase(challenge) !== receipt.approvalPhrase) return false;
+  if (Object.hasOwn(challenge, 'request') && (!['init', 'update'].includes(challenge.operation) ||
+      !hashPattern.test(challenge.fingerprint) || record.changes.some(change => change.path === INDEX))) return false;
   const global = installation(ctx);
   const catalog = global.version === challenge.version ? global.current : global.previous.get(challenge.version);
   if (!catalog || record.changes.length !== receipt.entries.length) return false;

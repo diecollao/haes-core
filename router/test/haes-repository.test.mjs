@@ -6,7 +6,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
-import { readAdoptionBaseline, verifyInstalledAdoptionEvidence } from '../dist/adoption-baseline.js';
+import { DatabaseSync } from 'node:sqlite';
+import { readAdoptionBaseline, verifyAdoptionRequest, verifyInstalledAdoptionEvidence } from '../dist/adoption-baseline.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const sourceRoot = path.resolve(here, '..', '..');
@@ -19,19 +20,23 @@ async function fixture(t) {
   t.after(() => rm(temp, { recursive: true, force: true }));
   const root = path.join(temp, 'project');
   const home = path.join(temp, 'codex');
-  await mkdir(root, { recursive: true });
   await mkdir(home, { recursive: true });
+  await createRepository(root);
+  await installFixture(home, '1.2.0');
+  return { temp, root, home };
+}
+
+async function createRepository(root) {
+  await mkdir(root, { recursive: true });
   await writeFile(path.join(root, 'README.md'), '# Fixture project\n');
   await writeFile(path.join(root, 'architecture.md'), '# Architecture\nObserved source.\n');
   const git = (...args) => execFileSync('git', ['-C', root, ...args], { encoding: 'utf8' }).trim();
   git('init', '-q');
   git('add', '--all');
   git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'fixture');
-  await installFixture(home, '1.2.0');
-  return { temp, root, home };
 }
 
-async function installFixture(home, version) {
+async function installFixture(home, version, nativeRequests = false) {
   const runtime = path.join(home, 'haes-core', 'releases', version, 'router');
   await mkdir(runtime, { recursive: true });
   await writeFile(path.join(runtime, 'package.json'), JSON.stringify({ name: 'decision-task-router', version, type: 'module' }));
@@ -39,7 +44,12 @@ async function installFixture(home, version) {
   await mkdir(scripts, { recursive: true });
   for (const name of scriptNames) await cp(path.join(sourceRoot, 'router', 'scripts', name), path.join(scripts, name));
   await mkdir(path.join(runtime, 'dist'), { recursive: true });
-  for (const name of ['candidate.js', 'approval.js', 'desktop-approval.js']) {
+  const modules = ['candidate.js', 'approval.js', 'desktop-approval.js'];
+  if (nativeRequests) {
+    modules.push('native-messages.js', 'native-prose.js', 'repository-authorization.js');
+    await cp(path.join(sourceRoot, 'router', 'node_modules', 'zod'), path.join(runtime, 'node_modules', 'zod'), {recursive:true});
+  }
+  for (const name of modules) {
     await cp(path.join(sourceRoot, 'router', 'dist', name), path.join(runtime, 'dist', name));
   }
   const catalogPath = path.join(scripts, 'repository-adoption-assets.json');
@@ -57,15 +67,17 @@ async function installFixture(home, version) {
   }));
 }
 
-function call(home, root, operation, args = []) {
+function call(home, root, operation, args = [], nativeThread) {
   const command = [script, operation, '--root', root, '--codex-home', home, ...args];
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !['CODEX_SESSION_ID', 'CODEX_THREAD_ID'].includes(key)));
+  if (nativeThread) env.CODEX_SESSION_ID = nativeThread;
   const stdout = execFileSync(process.execPath, command, { encoding: 'utf8', env });
   return JSON.parse(stdout);
 }
 
-function fails(home, root, operation, args = []) {
+function fails(home, root, operation, args = [], nativeThread) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !['CODEX_SESSION_ID', 'CODEX_THREAD_ID'].includes(key)));
+  if (nativeThread) env.CODEX_SESSION_ID = nativeThread;
   assert.throws(() => execFileSync(process.execPath, [script, operation, '--root', root, '--codex-home', home, ...args], { encoding: 'utf8', env }));
 }
 
@@ -266,4 +278,163 @@ test('failed interrupted index repair preserves prior rollback history', async t
   assert.equal(compensated.pending, null);
   assert.deepEqual(compensated.history, ledger.history);
   assert.equal(call(home, root, 'doctor').state, 'PARTIALLY_INITIALIZED');
+});
+
+async function requestTranscript(home, messages, thread = uuid) {
+  const date = new Date(parseInt(thread.replaceAll('-', '').slice(0, 12), 16)).toISOString().slice(0, 10);
+  const dir = path.join(home, 'sessions', ...date.split('-'));
+  await mkdir(dir, {recursive:true});
+  const transcript = path.join(dir, 'rollout-' + date + '-' + thread + '.jsonl');
+  await writeFile(transcript, [
+    {type:'session_meta', payload:{id:thread}},
+    ...messages.map(({id, text, role = 'user', kind = 'user.text', at}) => ({
+      type:'response_item', timestamp:new Date(at).toISOString(), payload:{type:'message', id, role,
+        content:[{type:role === 'user' ? 'input_text' : 'output_text', text}],
+        internal_chat_message_metadata_passthrough:{turn_id:'turn-' + id, content_item_kinds:[kind]}},
+    })),
+  ].map(entry => JSON.stringify(entry)).join('\n') + '\n');
+}
+
+function desktopRequest(home, id, text, at) {
+  const db = new DatabaseSync(path.join(home, 'thread_history_1.sqlite'));
+  try {
+    db.exec('CREATE TABLE IF NOT EXISTS thread_items (thread_id, turn_id, item_id, created_at_ms, rollout_ordinal, item_type, item_json)');
+    db.prepare('INSERT INTO thread_items VALUES (?, ?, ?, ?, ?, ?, ?)').run(uuid, 'turn-' + id, id, at, at,
+      'userMessage', JSON.stringify({type:'userMessage', id, content:[{type:'text', text}]}));
+  } finally { db.close(); }
+}
+
+test('one observed Spanish request initializes two personal repos and authorizes a compatible update from a fresh plan', async t => {
+  const {temp, root, home} = await fixture(t);
+  const second = path.join(temp, 'second');
+  await createRepository(second);
+  await installFixture(home, '1.3.0', true);
+  const at = Date.now() - 5_000;
+  const original = {id:'original-request', text:'Como hace poco instalé HAES, que todos mis repositorios personales queden utilizando HAES, queden inicializados.', at};
+  const steering = {id:'steering', text:'No te voy a enviar las frases individuales. Haz que la solicitud inicial sea suficiente.', at:at+1};
+  await requestTranscript(home, [original, steering]);
+  const inspect = ['--inspect-native-request', '--personal-project'];
+  const candidate = call(home, root, 'plan', inspect, uuid);
+  assert.deepEqual(candidate.nativeRequest, {operation:'init', messageId:original.id, scope:'personal-projects'});
+  const request = ['--native-request', original.id, '--personal-project'];
+  const apply = plan => [...request, '--plan-fingerprint', plan.planFingerprint];
+  fails(home, root, 'init', ['--native-request', original.id, '--plan-fingerprint', candidate.planFingerprint], uuid);
+  fails(home, root, 'init', [...apply(candidate), '--session', uuid]);
+  fails(home, root, 'init', [...apply(candidate), '--selection', 'reviewed.json'], uuid);
+  fails(home, second, 'init', apply(candidate), uuid);
+  for (const project of [root, second]) {
+    const plan = call(home, project, 'plan', inspect, uuid);
+    const adopted = call(home, project, 'init', apply(plan), uuid);
+    assert.equal(adopted.outcome, 'INITIALIZED');
+    assert.equal(adopted.adoptionBaseline.changedPaths.length, 4);
+    const proof = readAdoptionBaseline(home, adopted.adoptionBaseline.digest);
+    assert.equal(await verifyAdoptionRequest(home, proof), true);
+    assert.equal(await verifyInstalledAdoptionEvidence(home, adopted.adoptionBaseline.digest, proof), true);
+    assert.equal(await verifyAdoptionRequest(home, {...proof, session:'019b0000-0000-7000-8000-000000000002'}), false);
+    const changed = structuredClone(proof);
+    changed.challenge.request.messageDigest = 'a'.repeat(64);
+    assert.equal(await verifyAdoptionRequest(home, changed), false);
+    assert.equal(await verifyInstalledAdoptionEvidence(home, adopted.adoptionBaseline.digest, changed), false);
+    assert.equal(call(home, project, 'doctor').knowledge.state, 'absent');
+  }
+  execFileSync('git', ['-C', root, 'add', '--all']);
+  execFileSync('git', ['-C', root, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'HAES artifacts']);
+  await installFixture(home, '1.4.0', true);
+  const update = call(home, root, 'plan', inspect, uuid);
+  assert.deepEqual(update.nativeRequest, {operation:'update', messageId:original.id, scope:'personal-projects'});
+  await writeFile(path.join(root, 'README.md'), '# Later edit\n');
+  fails(home, root, 'update', apply(update), uuid);
+  assert.equal(call(home, root, 'status').state, 'UPDATE_AVAILABLE');
+  const updated = call(home, root, 'update', apply(call(home, root, 'plan', inspect, uuid)), uuid);
+  assert.equal(updated.outcome, 'UPDATED');
+  assert.equal(await readFile(path.join(root, 'README.md'), 'utf8'), '# Later edit\n');
+  fails(home, root, 'rollback', request, uuid);
+  assert.equal(call(home, root, 'rollback', ['--approved']).outcome, 'ROLLED_BACK');
+  const afterRollback = call(home, root, 'plan', inspect, uuid);
+  assert.equal(afterRollback.nativeRequest, null);
+  fails(home, root, 'update', apply(afterRollback), uuid);
+  const secondRequest = {...original, id:'new-request', at:Date.now()};
+  await requestTranscript(home, [original, steering, secondRequest]);
+  assert.equal(call(home, root, 'plan', inspect, uuid).nativeRequest.messageId, secondRequest.id);
+});
+
+test('named requests authorize the listed destinations and require verifiable native events', async t => {
+  const {temp, root, home} = await fixture(t);
+  const second = path.join(temp, 'alternate-checkout');
+  await createRepository(second);
+  execFileSync('git', ['-C', second, 'remote', 'add', 'origin', 'https://example.test/owner/another.git']);
+  await installFixture(home, '1.3.0', true);
+  const at = Date.now() - 5_000;
+  const inspect = ['--inspect-native-request'];
+  const cases = [
+    {text:'Initialize HAES in project.', role:'assistant'},
+    {text:'Initialize HAES in project.', kind:'environment_context'},
+    {text:'Example: Initialize HAES in project.'},
+    {text:'Quote: "Y que todos mis proyectos personales queden utilizando HAES, queden inicializados."'},
+    {text:'"Initialize HAES in project."'},
+    {text:'Initialize HAES in unlisted, then publish project.'},
+    {text:'Initialize HAES in unlisted (for example project).'},
+    {text:'Initialize HAES in another-owner/project.'},
+    {text:'Only plan. Initialize HAES in project.'},
+    {text:'Initialize HAES in project if needed, only if I approve.'},
+    {text:'Do not initialize HAES in project.'},
+    {text:'No quiero que todos mis proyectos personales queden utilizando HAES, queden inicializados.'},
+    {text:'¿Es buena idea que todos mis proyectos personales queden utilizando HAES, queden inicializados?'},
+    {text:'Si falla el build, quiero que todos mis proyectos personales queden utilizando HAES, queden inicializados.'},
+    {text:'Ensure all my personal projects use HAES after I approve.'},
+    {text:'Initialize HAES in project.', at:at - 25 * 60 * 60 * 1000},
+    {text:'Initialize HAES in all my personal projects except project.'},
+  ];
+  for (const item of cases) {
+    await requestTranscript(home, [{id:'evidence', at, ...item}]);
+    assert.equal(call(home, root, 'plan', [...inspect, '--personal-project'], uuid).nativeRequest, null, item.text);
+  }
+  const request = {id:'real-list', text:'Please initialize HAES in project and owner/another.', at};
+  await requestTranscript(home, [request]);
+  assert.equal(call(home, root, 'plan', inspect, '019b0000-0000-7000-8000-000000000002').nativeRequest, null);
+  for (const project of [root, second]) {
+    const plan = call(home, project, 'plan', inspect, uuid);
+    assert.deepEqual(plan.nativeRequest, {operation:'init', messageId:request.id, scope:'named-repository'});
+    assert.equal(call(home, project, 'init', ['--native-request', request.id, '--plan-fingerprint', plan.planFingerprint], uuid).state, 'INITIALIZED');
+  }
+});
+
+test('a later revocation in either native store prevents reuse of otherwise valid repository evidence', async t => {
+  const {root, home} = await fixture(t);
+  await installFixture(home, '1.3.0', true);
+  const at = Date.now() - 5_000;
+  const original = {id:'original', text:'Inicializa HAES en project.', at};
+  const inspect = ['--inspect-native-request'];
+  const revoked = [
+    'No inicialices estos repositorios.',
+    'No lo inicialices todavía.',
+    'Stop now.',
+    'Cancel that.',
+    'Espera, no lo hagas.',
+    'No quiero que inicialices HAES.',
+    'No quiero que todos mis proyectos personales queden utilizando HAES, queden inicializados.',
+    "I don't want you to initialize HAES.",
+  ];
+  await requestTranscript(home, [original]);
+  const plan = call(home, root, 'plan', inspect, uuid);
+  const apply = ['--native-request', original.id, '--plan-fingerprint', plan.planFingerprint];
+  for (const text of revoked) {
+    await requestTranscript(home, [original, {id:'revocation', text, at:at+1}]);
+    assert.equal(call(home, root, 'plan', inspect, uuid).nativeRequest, null, text);
+    fails(home, root, 'init', apply, uuid);
+  }
+  const broad = {id:'original', text:'Initialize HAES in all my personal projects.', at};
+  for (const text of ['Only initialize HAES in alternate.', 'Just initialize HAES in alternate.',
+    'Solo inicializa HAES en alternate.', 'Only alternate.']) {
+    await requestTranscript(home, [broad, {id:'restricted', text, at:at+1}]);
+    assert.equal(call(home, root, 'plan', [...inspect, '--personal-project'], uuid).nativeRequest, null, text);
+  }
+  await requestTranscript(home, [broad, {id:'focused', text:'Only initialize HAES in project.', at:at+1}]);
+  assert.deepEqual(call(home, root, 'plan', inspect, uuid).nativeRequest,
+    {operation:'init', messageId:'focused', scope:'named-repository'});
+  await requestTranscript(home, [original]);
+  desktopRequest(home, 'desktop-only', 'No inicialices estos repositorios.', at+2);
+  assert.equal(call(home, root, 'plan', inspect, uuid).nativeRequest, null);
+  fails(home, root, 'init', apply, uuid);
+  assert.equal(call(home, root, 'status').state, 'NOT_INITIALIZED');
 });

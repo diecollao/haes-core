@@ -10,7 +10,7 @@ import { candidateIdentitySchema, contractSchema, executionSchema, evaluatorSche
 import { toolSchemas } from './tools.js';
 import { captureCandidate, assertCandidateUnchanged, type CandidateEntry, type CandidateIdentity } from './candidate.js';
 import {
-  preservesAdoptionBaseline, readAdoptionBaseline, verifyInstalledAdoptionEvidence,
+  preservesAdoptionBaseline, readAdoptionBaseline, verifyAdoptionRequest, verifyInstalledAdoptionEvidence,
   type AdoptionBaseline, type VerifyAdoptionEvidence,
 } from './adoption-baseline.js';
 import { nativeThreadId, observeApproval } from './approval.js';
@@ -268,8 +268,10 @@ export class RouterEngine {
           if(baselineDigest) {
             const pinned=requireAdoptionBaseline(home,baselineDigest);
             if(!home || observed?.threadId!==pinned.session)throw new RouterError('ADOPTION_BASELINE_APPROVAL_NOT_OBSERVED');
-            const adoptionApproval=await (this.options.observeUser ?? observeApproval)(home,`native:${pinned.session}`,pinned.approvalPhrase);
-            if(adoptionApproval?.threadId!==pinned.session)throw new RouterError('ADOPTION_BASELINE_APPROVAL_NOT_OBSERVED');
+            const authorized=Object.hasOwn(pinned.challenge,'request')
+              ? await verifyAdoptionRequest(home,pinned)
+              : (await (this.options.observeUser ?? observeApproval)(home,`native:${pinned.session}`,pinned.approvalPhrase))?.threadId===pinned.session;
+            if(!authorized)throw new RouterError('ADOPTION_BASELINE_APPROVAL_NOT_OBSERVED');
             receipt=await this.verifyAdoptionBaseline(baselineDigest,pinned);
           }
           const {identity,manifest}=candidateFor(t.contract);
