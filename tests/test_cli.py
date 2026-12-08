@@ -248,6 +248,8 @@ class CliTests(unittest.TestCase):
             db.execute("INSERT INTO thread_items VALUES (?, ?, ?, ?, ?, ?, ?)",
                        (thread, "turn", message_id, int(time.time() * 1000), 1, "userMessage", json.dumps(item)))
         planned = json.loads(self.cli("init", "plan", "--root", project, "--inspect-native-request").stdout)
+        self.assertEqual(planned["state"], "NOT_INITIALIZED", planned["diagnostics"])
+        self.assertIsNotNone(planned["nativeRequest"], planned["diagnostics"])
         self.assertEqual(planned["nativeRequest"]["messageId"], message_id)
         result = json.loads(self.cli("init", "apply", "--root", project, "--native-request", message_id,
                                      "--plan-fingerprint", planned["planFingerprint"]).stdout)

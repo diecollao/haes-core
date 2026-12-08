@@ -150,9 +150,9 @@ export function installation({ home }) {
       typeof registered.runtimeRoot !== 'string' || !path.isAbsolute(registered.runtimeRoot)) throw new Error('Missing or invalid global HAES installation registration.');
   const relative = `haes-core/releases/${registered.version}/router`;
   const runtime = path.join(home, relative);
-  // Python can register a Windows short path while Node resolves the physical Codex home.
-  if (path.relative(runtime, registered.runtimeRoot) !== '' && (process.platform !== 'win32' ||
-      path.relative(runtime, fs.realpathSync.native(registered.runtimeRoot)) !== '')) {
+  // The installer may register an alias for the physical Codex home, such as /var or a Windows short path.
+  if (path.relative(runtime, registered.runtimeRoot) !== '' &&
+      path.relative(runtime, fs.realpathSync.native(registered.runtimeRoot)) !== '') {
     throw new Error('Global HAES runtime path disagrees with its release registration.');
   }
   const pkg = JSON.parse(file(home, `${relative}/package.json`)?.toString('utf8') ?? 'null');
